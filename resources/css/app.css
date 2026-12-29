@@ -133,12 +133,8 @@
 }
 
 @layer base {
-    * {
-        @apply border-border outline-ring/50;
-    }
-
     body {
-        @apply bg-background text-foreground;
+        font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
     }
 }
 
@@ -228,4 +224,381 @@ body {
     body {
         background: #ffffff !important;
     }
+}
+
+/* --- Animasi Transisi Tema (View Transitions API & Fallback) --- */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+    z-index: 1;
+}
+
+::view-transition-new(root) {
+    z-index: 9999;
+}
+
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+    transition-property: background-color, border-color, color, fill, stroke !important;
+    transition-duration: 300ms !important;
+    transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1) !important;
+}
+
+/* --- Dark Mode Palette (Remas Ar-Ridlo) --- */
+html.dark {
+    color-scheme: dark;
+    --remas-canvas: #0c0a09;
+    --remas-border: #292524;
+    --remas-ink: #fafaf9;
+    --remas-muted: #a8a29e;
+}
+
+html.dark .bg-canvas-remas {
+    background: linear-gradient(
+        180deg,
+        rgba(6, 78, 59, 0.24) 0%,
+        #0c0a09 36%,
+        #0c0a09 74%,
+        rgba(180, 83, 9, 0.14) 100%
+    );
+}
+
+html.dark .bg-hero-remas {
+    background:
+        radial-gradient(circle at 92% 14%, rgba(217, 119, 6, 0.24) 0%, rgba(217, 119, 6, 0) 44%),
+        linear-gradient(135deg, #052e23 0%, #064e3b 55%, #065f46 100%);
+}
+
+html.dark .card-rice {
+    background: linear-gradient(135deg, #1c1917 0%, rgba(120, 53, 15, 0.26) 100%);
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .card-cash {
+    background: linear-gradient(135deg, #1c1917 0%, rgba(6, 78, 59, 0.32) 100%);
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .sidebar-item-active {
+    background: linear-gradient(90deg, rgba(6, 95, 70, 0.35) 0%, rgba(6, 95, 70, 0) 100%);
+    border-left-color: #10b981;
+    color: #6ee7b7;
+}
+
+/* Permukaan, teks, & border di halaman Remas */
+html.dark .bg-white {
+    background-color: #1c1917;
+}
+
+html.dark .bg-white\/95 {
+    background-color: rgba(28, 25, 23, 0.95);
+}
+
+html.dark .bg-white\/90 {
+    background-color: rgba(28, 25, 23, 0.9);
+}
+
+html.dark .bg-white\/85 {
+    background-color: rgba(28, 25, 23, 0.85);
+}
+
+html.dark .bg-white\/60 {
+    background-color: rgba(28, 25, 23, 0.65);
+}
+
+html.dark .bg-\[\#FAFAF9\] {
+    background-color: #141210;
+}
+
+html.dark .bg-\[\#F5F5F4\] {
+    background-color: #292524;
+}
+
+html.dark .hover\:bg-\[\#F5F5F4\]:hover {
+    background-color: #292524;
+}
+
+html.dark .text-\[\#1C1917\],
+html.dark .hover\:text-\[\#1C1917\]:hover {
+    color: #fafaf9;
+}
+
+html.dark .text-\[\#57534E\],
+html.dark .text-\[\#78716C\] {
+    color: #a8a29e;
+}
+
+html.dark .text-\[\#44403C\] {
+    color: #d6d3d1;
+}
+
+html.dark .border-\[\#E7E5E4\] {
+    border-color: #292524;
+}
+
+html.dark .border-\[\#E7E5E4\]\/80 {
+    border-color: rgba(41, 37, 36, 0.85);
+}
+
+html.dark .hover\:border-\[\#065F46\]\/40:hover {
+    border-color: rgba(16, 185, 129, 0.45);
+}
+
+/* Status badge & tint */
+html.dark .bg-\[\#ECFDF5\],
+html.dark .hover\:bg-\[\#ECFDF5\]:hover {
+    background-color: rgba(6, 95, 70, 0.3);
+}
+
+html.dark .text-\[\#065F46\],
+html.dark .hover\:text-\[\#065F46\]:hover {
+    color: #6ee7b7;
+}
+
+html.dark .border-\[\#A7F3D0\] {
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .bg-\[\#FFFBEB\] {
+    background-color: rgba(180, 83, 9, 0.24);
+}
+
+html.dark .text-\[\#B45309\] {
+    color: #fcd34d;
+}
+
+html.dark .border-\[\#FDE68A\],
+html.dark .ring-\[\#FDE68A\] {
+    border-color: rgba(245, 158, 11, 0.35);
+    --tw-ring-color: rgba(245, 158, 11, 0.35);
+}
+
+html.dark .bg-\[\#FEF2F2\],
+html.dark .hover\:bg-\[\#FEE2E2\]:hover {
+    background-color: rgba(153, 27, 27, 0.28);
+}
+
+html.dark .text-\[\#B91C1C\] {
+    color: #fca5a5;
+}
+
+html.dark .border-\[\#FECACA\] {
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+html.dark .bg-\[\#F0FDFA\] {
+    background-color: rgba(17, 94, 89, 0.3);
+}
+
+html.dark .text-\[\#0F766E\] {
+    color: #5eead4;
+}
+
+html.dark .border-\[\#99F6E4\] {
+    border-color: rgba(20, 184, 166, 0.35);
+}
+
+html.dark input,
+html.dark select,
+html.dark textarea {
+    color-scheme: dark;
+}
+
+/* Pastikan hasil cetak kuitansi & surat tetap terang */
+@media print {
+    html,
+    body {
+        background: #ffffff !important;
+        color: #1c1917 !important;
+        color-scheme: light !important;
+    }
+}
+
+/* --- Tambahan Fix Dark Mode (Opacity, Hover Tabel, Gradien & Varian Teks) --- */
+
+/* 1. Opacity background permukaan & tint */
+html.dark .bg-white\/80,
+html.dark .bg-white\/75,
+html.dark .bg-white\/70,
+html.dark .bg-white\/50 {
+    background-color: rgba(28, 25, 23, 0.78);
+}
+
+html.dark .bg-\[\#FAFAF9\]\/90,
+html.dark .bg-\[\#FAFAF9\]\/80,
+html.dark .bg-\[\#FAFAF9\]\/70,
+html.dark .bg-\[\#FAFAF9\]\/60,
+html.dark .bg-\[\#FAFAF9\]\/50,
+html.dark .bg-\[\#FAFAF9\]\/40 {
+    background-color: rgba(20, 18, 16, 0.72);
+}
+
+html.dark .bg-\[\#F5F5F4\]\/90,
+html.dark .bg-\[\#F5F5F4\]\/80,
+html.dark .bg-\[\#F5F5F4\]\/70,
+html.dark .bg-\[\#F5F5F4\]\/60,
+html.dark .bg-\[\#F5F5F4\]\/50,
+html.dark .bg-\[\#F5F5F4\]\/40 {
+    background-color: rgba(41, 37, 36, 0.65);
+}
+
+html.dark .bg-\[\#ECFDF5\]\/90,
+html.dark .bg-\[\#ECFDF5\]\/80,
+html.dark .bg-\[\#ECFDF5\]\/75,
+html.dark .bg-\[\#ECFDF5\]\/70,
+html.dark .bg-\[\#ECFDF5\]\/60,
+html.dark .bg-\[\#ECFDF5\]\/50,
+html.dark .bg-\[\#ECFDF5\]\/40,
+html.dark .bg-\[\#ECFDF5\]\/30 {
+    background-color: rgba(6, 95, 70, 0.28);
+}
+
+html.dark .bg-\[\#FFFBEB\]\/90,
+html.dark .bg-\[\#FFFBEB\]\/80,
+html.dark .bg-\[\#FFFBEB\]\/70,
+html.dark .bg-\[\#FFFBEB\]\/60,
+html.dark .bg-\[\#FFFBEB\]\/50 {
+    background-color: rgba(180, 83, 9, 0.22);
+}
+
+html.dark .bg-\[\#F0FDFA\]\/80,
+html.dark .bg-\[\#F0FDFA\]\/70,
+html.dark .bg-\[\#F0FDFA\]\/60,
+html.dark .bg-\[\#F0FDFA\]\/50 {
+    background-color: rgba(17, 94, 89, 0.28);
+}
+
+/* 2. Hover & baris selang-seling tabel (Meja Zakat / Buku Besar) */
+html.dark .hover\:bg-\[\#FAFAF9\]:hover,
+html.dark .hover\:bg-\[\#FAFAF9\]\/90:hover,
+html.dark .hover\:bg-\[\#FAFAF9\]\/80:hover,
+html.dark .hover\:bg-\[\#FAFAF9\]\/70:hover,
+html.dark .hover\:bg-\[\#FAFAF9\]\/60:hover,
+html.dark .hover\:bg-\[\#FAFAF9\]\/50:hover,
+html.dark .hover\:bg-\[\#F5F5F4\]\/80:hover,
+html.dark .hover\:bg-\[\#F5F5F4\]\/70:hover,
+html.dark .hover\:bg-\[\#F5F5F4\]\/60:hover,
+html.dark .hover\:bg-\[\#F5F5F4\]\/50:hover {
+    background-color: #292524;
+}
+
+html.dark .odd\:bg-\[\#FAFAF9\]:nth-child(odd),
+html.dark .even\:bg-\[\#FAFAF9\]:nth-child(even),
+html.dark .odd\:bg-\[\#FAFAF9\]\/60:nth-child(odd),
+html.dark .even\:bg-\[\#FAFAF9\]\/60:nth-child(even),
+html.dark .odd\:bg-\[\#FAFAF9\]\/50:nth-child(odd),
+html.dark .even\:bg-\[\#FAFAF9\]\/50:nth-child(even),
+html.dark .odd\:bg-\[\#F5F5F4\]\/50:nth-child(odd),
+html.dark .even\:bg-\[\#F5F5F4\]\/50:nth-child(even) {
+    background-color: rgba(41, 37, 36, 0.35);
+}
+
+html.dark .hover\:bg-\[\#ECFDF5\]\/80:hover,
+html.dark .hover\:bg-\[\#ECFDF5\]\/70:hover,
+html.dark .hover\:bg-\[\#ECFDF5\]\/60:hover,
+html.dark .hover\:bg-\[\#ECFDF5\]\/50:hover {
+    background-color: rgba(6, 95, 70, 0.38);
+}
+
+/* 3. Gradien lembut (Surat & Kuitansi Digital Siap Dibagikan) */
+html.dark .from-\[\#ECFDF5\],
+html.dark .from-\[\#ECFDF5\]\/90,
+html.dark .from-\[\#ECFDF5\]\/80,
+html.dark .from-\[\#ECFDF5\]\/70,
+html.dark .from-\[\#ECFDF5\]\/60,
+html.dark .from-\[\#ECFDF5\]\/50 {
+    --tw-gradient-from: rgba(6, 95, 70, 0.34);
+}
+
+html.dark .via-\[\#ECFDF5\],
+html.dark .via-\[\#ECFDF5\]\/60,
+html.dark .via-\[\#ECFDF5\]\/50 {
+    --tw-gradient-via: rgba(6, 95, 70, 0.2);
+}
+
+html.dark .to-\[\#ECFDF5\],
+html.dark .to-\[\#ECFDF5\]\/80,
+html.dark .to-\[\#ECFDF5\]\/70,
+html.dark .to-\[\#ECFDF5\]\/60,
+html.dark .to-\[\#ECFDF5\]\/50 {
+    --tw-gradient-to: rgba(6, 95, 70, 0.28);
+}
+
+html.dark .from-\[\#F0FDFA\],
+html.dark .from-\[\#F0FDFA\]\/80,
+html.dark .from-\[\#F0FDFA\]\/60 {
+    --tw-gradient-from: rgba(17, 94, 89, 0.32);
+}
+
+html.dark .to-\[\#F0FDFA\],
+html.dark .to-\[\#F0FDFA\]\/80,
+html.dark .to-\[\#F0FDFA\]\/60 {
+    --tw-gradient-to: rgba(17, 94, 89, 0.24);
+}
+
+html.dark .from-white,
+html.dark .from-\[\#FFFFFF\],
+html.dark .from-\[\#FAFAF9\] {
+    --tw-gradient-from: #1c1917;
+}
+
+html.dark .via-white,
+html.dark .via-\[\#FFFFFF\],
+html.dark .via-\[\#FAFAF9\] {
+    --tw-gradient-via: #1c1917;
+}
+
+html.dark .to-white,
+html.dark .to-\[\#FFFFFF\],
+html.dark .to-\[\#FAFAF9\] {
+    --tw-gradient-to: #1c1917;
+}
+
+html.dark .from-\[\#FFFBEB\] {
+    --tw-gradient-from: rgba(180, 83, 9, 0.22);
+}
+
+html.dark .to-\[\#FFFBEB\] {
+    --tw-gradient-to: rgba(180, 83, 9, 0.16);
+}
+
+/* 4. Varian teks & border hijau di dalam kartu info */
+html.dark .text-\[\#064E3B\],
+html.dark .text-\[\#047857\],
+html.dark .text-\[\#065F46\]\/90,
+html.dark .text-\[\#065F46\]\/80,
+html.dark .text-\[\#065F46\]\/75,
+html.dark .text-\[\#065F46\]\/70 {
+    color: #a7f3d0;
+}
+
+html.dark .border-\[\#A7F3D0\]\/80,
+html.dark .border-\[\#A7F3D0\]\/70,
+html.dark .border-\[\#A7F3D0\]\/60 {
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+/* 5. Fallback kelas palet bawaan Tailwind bila ada */
+html.dark .bg-emerald-50,
+html.dark .bg-emerald-50\/80,
+html.dark .bg-emerald-50\/70,
+html.dark .bg-emerald-50\/60,
+html.dark .bg-emerald-50\/50 {
+    background-color: rgba(6, 95, 70, 0.28);
+}
+
+html.dark .bg-stone-50,
+html.dark .bg-gray-50 {
+    background-color: #141210;
+}
+
+html.dark .hover\:bg-stone-50:hover,
+html.dark .hover\:bg-gray-50:hover {
+    background-color: #292524;
 }

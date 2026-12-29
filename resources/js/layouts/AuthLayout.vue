@@ -9,6 +9,9 @@ const { title = '', description = '' } = defineProps<{
 
 <template>
     <AuthLayout :title="title" :description="description">
+    <div class="fixed top-4 right-4 z-50">
+        <ThemeToggle />
+    </div>
         <slot />
     </AuthLayout>
 </template>

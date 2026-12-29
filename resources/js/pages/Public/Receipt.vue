@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import { ArrowLeft, Check, Printer, Share2 } from 'lucide-vue-next';
 import { computed, onMounted, ref } from 'vue';
+import BrandLogo from '@/components/remas/BrandLogo.vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import { formatDateTime, formatKg, formatRupiah } from '@/lib/format';
 
@@ -32,6 +33,9 @@ const props = defineProps<{
         items: ReceiptItem[];
     };
 }>();
+
+const page = usePage();
+const branding = computed(() => (page.props.branding as Record<string, string | null> | undefined) ?? {});
 
 const currentUrl = ref('');
 
@@ -94,8 +98,15 @@ const printReceipt = () => {
 
             <!-- Header Section -->
             <div class="px-6 pt-7 pb-6 text-center sm:px-8">
-                <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[#ECFDF5] text-[#059669] ring-4 ring-[#ECFDF5]/60">
-                    <Check class="h-6 w-6 stroke-[2.75]" />
+                <div class="mb-3 flex items-center justify-center gap-3">
+                    <BrandLogo v-if="branding.mosque_logo_url" variant="mosque" size="lg" />
+                    <BrandLogo v-if="branding.logo_url" variant="remas" size="lg" />
+                    <div
+                        v-if="!branding.logo_url && !branding.mosque_logo_url"
+                        class="flex h-12 w-12 items-center justify-center rounded-full bg-[#ECFDF5] text-[#059669] ring-4 ring-[#ECFDF5]/60"
+                    >
+                        <Check class="h-6 w-6 stroke-[2.75]" />
+                    </div>
                 </div>
                 <p class="text-xs font-extrabold tracking-widest text-[#065F46] uppercase">
                     {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }} • {{ orgProfile.organization_name || 'Remas Ar-Ridlo' }}

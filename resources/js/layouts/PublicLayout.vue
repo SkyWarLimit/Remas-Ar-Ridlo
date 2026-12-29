@@ -4,7 +4,10 @@ import { CalendarDays, HeartHandshake, Home, LogIn, Menu, X } from 'lucide-vue-n
 import { computed, ref } from 'vue';
 import FlashToast from '@/components/remas/FlashToast.vue';
 import OfflineBanner from '@/components/remas/OfflineBanner.vue';
+import ThemeToggle from '@/components/remas/ThemeToggle.vue';
+import BrandLogo from '@/components/remas/BrandLogo.vue';
 
+const branding = computed(() => (page.props.branding as Record<string, string | null> | undefined) ?? {});
 const page = usePage();
 const mobileMenuOpen = ref(false);
 
@@ -30,12 +33,10 @@ const isActive = (href: string) => {
         <header class="no-print sticky top-0 z-40 border-b border-[#E7E5E4]/80 bg-white/85 backdrop-blur-md">
             <div class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
                 <Link href="/" class="flex items-center gap-2.5">
-                    <div class="bg-hero-remas flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold text-white shadow-sm">
-                        RA
-                    </div>
+                    <BrandLogo variant="remas" size="md" />
                     <div class="leading-tight">
-                        <p class="text-sm font-bold text-[#1C1917]">Remas Ar-Ridlo</p>
-                        <p class="text-[11px] font-medium text-[#57534E]">Masjid Ar-Ridlo</p>
+                        <p class="text-sm font-bold text-[#1C1917]">{{ branding.organization_name || 'Remas Ar-Ridlo' }}</p>
+                        <p class="text-[11px] font-medium text-[#57534E]">{{ branding.mosque_name || 'Masjid Ar-Ridlo' }}</p>
                     </div>
                 </Link>
 
@@ -71,17 +72,21 @@ const isActive = (href: string) => {
                         <LogIn class="h-4 w-4" />
                         Masuk Pengurus
                     </Link>
+                    <ThemeToggle />
                 </div>
 
-                <button
-                    type="button"
-                    class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E7E5E4] text-[#57534E] md:hidden"
-                    aria-label="Menu"
-                    @click="mobileMenuOpen = !mobileMenuOpen"
-                >
-                    <X v-if="mobileMenuOpen" class="h-5 w-5" />
-                    <Menu v-else class="h-5 w-5" />
-                </button>
+                <div class="flex items-center gap-2 md:hidden">
+                    <ThemeToggle />
+                    <button
+                        type="button"
+                        class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#E7E5E4] text-[#57534E]"
+                        aria-label="Menu"
+                        @click="mobileMenuOpen = !mobileMenuOpen"
+                    >
+                        <X v-if="mobileMenuOpen" class="h-5 w-5" />
+                        <Menu v-else class="h-5 w-5" />
+                    </button>
+                </div>
             </div>
 
             <div v-if="mobileMenuOpen" class="border-t border-[#E7E5E4] bg-white px-4 py-3 md:hidden">

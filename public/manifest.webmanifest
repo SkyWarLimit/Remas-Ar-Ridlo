@@ -1,0 +1,53 @@
+{
+  "name": "Remas Ar-Ridlo — Portal & Operasional Masjid",
+  "short_name": "Remas Ar-Ridlo",
+  "description": "Pusat layanan zakat, jadwal takjil, dan administrasi Remaja Masjid Ar-Ridlo.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "id",
+  "theme_color": "#065F46",
+  "background_color": "#FAFAF9",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Panel Pengurus",
+      "short_name": "Dashboard",
+      "url": "/dashboard",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Ajukan Zakat",
+      "short_name": "Zakat",
+      "url": "/ajukan-zakat",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Jadwal Takjil",
+      "short_name": "Takjil",
+      "url": "/jadwal-takjil",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ]
+}

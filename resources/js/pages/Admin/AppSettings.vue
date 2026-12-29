@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3';
 import { Save, Settings } from 'lucide-vue-next';
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
+import LogoSettingsCard from '@/components/remas/LogoSettingsCard.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
 import { formatDateTime } from '@/lib/format';
 
@@ -17,6 +18,10 @@ interface AppSettingItem {
 const props = defineProps<{
     settings: AppSettingItem[];
 }>();
+
+const orgProfileSettingId = computed(
+    () => props.settings.find((item) => item.key === 'org_profile')?.id ?? null,
+);
 
 const keyTitles: Record<string, string> = {
     org_profile: 'Profil Organisasi & Masjid',
@@ -79,6 +84,8 @@ const saveSetting = (setting: AppSettingItem) => {
                     Khusus System Admin. Setiap perubahan dicatat otomatis di Log Audit.
                 </p>
             </div>
+
+            <LogoSettingsCard v-if="orgProfileSettingId" :setting-id="orgProfileSettingId" />
 
             <div class="grid gap-5 lg:grid-cols-2">
                 <section

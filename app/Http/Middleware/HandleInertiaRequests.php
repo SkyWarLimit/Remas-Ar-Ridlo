@@ -8,6 +8,7 @@ use App\Models\TakjilDonation;
 use App\Models\ZakatTransaction;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
+use App\Models\AppSetting; // <-- tambahkan baris ini
 
 class HandleInertiaRequests extends Middleware
 {
@@ -52,6 +53,7 @@ class HandleInertiaRequests extends Middleware
                 'submitted_reference' => fn () => $request->session()->get('submitted_reference'),
             ],
             'navCounts' => fn () => $this->pendingNavCounts($request),
+            'branding' => fn () => AppSetting::branding(),
         ];
     }
 

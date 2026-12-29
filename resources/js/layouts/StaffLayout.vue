@@ -20,7 +20,9 @@ import {
 import { computed, ref } from 'vue';
 import FlashToast from '@/components/remas/FlashToast.vue';
 import OfflineBanner from '@/components/remas/OfflineBanner.vue';
+import ThemeToggle from '@/components/remas/ThemeToggle.vue';
 import { roleLabel } from '@/lib/format';
+import BrandLogo from '@/components/remas/BrandLogo.vue';
 
 defineProps<{
     title?: string;
@@ -28,6 +30,7 @@ defineProps<{
 
 const page = usePage();
 const moreDrawerOpen = ref(false);
+const branding = computed(() => (page.props.branding as Record<string, string | null> | undefined) ?? {});
 
 const user = computed(() => (page.props.auth as Record<string, any> | undefined)?.user ?? null);
 const isAdmin = computed(() => user.value?.role === 'system_admin');
@@ -73,11 +76,9 @@ const logout = () => {
         <!-- Desktop Fixed Sidebar -->
         <aside class="no-print hidden w-60 shrink-0 flex-col border-r border-[#E7E5E4] bg-white lg:fixed lg:inset-y-0 lg:flex">
             <div class="flex h-16 items-center gap-2.5 border-b border-[#E7E5E4] px-5">
-                <div class="bg-hero-remas flex h-9 w-9 items-center justify-center rounded-xl text-sm font-extrabold text-white">
-                    RA
-                </div>
-                <div class="leading-tight">
-                    <p class="text-sm font-bold text-[#1C1917]">Remas Ar-Ridlo</p>
+                <BrandLogo variant="remas" size="sm" rounded="lg" class="lg:hidden" />
+                <div class="min-w-0 leading-tight">
+                    <p class="truncate text-sm font-bold text-[#1C1917]">{{ branding.organization_name || 'Remas Ar-Ridlo' }}</p>
                     <p class="text-[11px] font-medium text-[#57534E]">Panel Pengurus</p>
                 </div>
             </div>
@@ -185,6 +186,7 @@ const logout = () => {
                         <ExternalLink class="h-3.5 w-3.5" />
                         Publik
                     </Link>
+                    <ThemeToggle />
                 </div>
             </header>
 

@@ -125,6 +125,13 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::post('/pengguna/{user}/toggle-active', [StaffUserController::class, 'toggleActive'])->name('users.toggle-active');
 
             Route::get('/log-audit', [ActivityLogController::class, 'index'])->name('logs.index');
+
+            Route::get('/pengaturan', [AppSettingController::class, 'index'])->name('settings.index');
+            Route::put('/pengaturan/{appSetting}', [AppSettingController::class, 'update'])->name('settings.update');
+            Route::post('/pengaturan/{appSetting}/logo', [AppSettingController::class, 'uploadLogo'])->name('settings.logo.upload');
+            Route::delete('/pengaturan/{appSetting}/logo/{slot}', [AppSettingController::class, 'deleteLogo'])
+                ->whereIn('slot', ['remas', 'mosque'])
+                ->name('settings.logo.delete');
         });
     });
 });
