@@ -1,7 +1,15 @@
 <?php
 
+use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AppSettingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\EventController;
+use App\Http\Controllers\LetterController;
+use App\Http\Controllers\PeriodController;
 use App\Http\Controllers\PublicPortalController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\RoutineScheduleController;
+use App\Http\Controllers\StaffUserController;
 use App\Http\Controllers\TakjilDonationController;
 use App\Http\Controllers\ZakatTransactionController;
 use Illuminate\Support\Facades\Route;
@@ -55,6 +63,69 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/{takjilDonation}/restore', [TakjilDonationController::class, 'restore'])
             ->withTrashed()
             ->name('restore');
+    });
+
+    // Administrasi Surat
+    Route::prefix('surat')->name('letters.')->group(function () {
+        Route::get('/', [LetterController::class, 'index'])->name('index');
+        Route::get('/preview-number', [LetterController::class, 'previewNumber'])->name('preview');
+        Route::post('/', [LetterController::class, 'store'])->name('store');
+        Route::get('/{letter}', [LetterController::class, 'show'])->name('show');
+        Route::put('/{letter}', [LetterController::class, 'update'])->name('update');
+        Route::get('/{letter}/download', [LetterController::class, 'download'])->name('download');
+        Route::delete('/{letter}', [LetterController::class, 'destroy'])->name('destroy');
+    });
+
+    // Jadwal Rutin Masjid
+    Route::prefix('jadwal-rutin')->name('schedules.')->group(function () {
+        Route::get('/', [RoutineScheduleController::class, 'index'])->name('index');
+        Route::post('/', [RoutineScheduleController::class, 'store'])->name('store');
+        Route::put('/{routineSchedule}', [RoutineScheduleController::class, 'update'])->name('update');
+        Route::delete('/{routineSchedule}', [RoutineScheduleController::class, 'destroy'])->name('destroy');
+        Route::post('/{routineSchedule}/restore', [RoutineScheduleController::class, 'restore'])
+            ->withTrashed()
+            ->name('restore');
+    });
+
+    // Event & Sesi
+    Route::prefix('event')->name('events.')->group(function () {
+        Route::get('/', [EventController::class, 'index'])->name('index');
+        Route::post('/', [EventController::class, 'store'])->name('store');
+        Route::get('/{event}', [EventController::class, 'show'])->name('show');
+        Route::put('/{event}', [EventController::class, 'update'])->name('update');
+        Route::delete('/{event}', [EventController::class, 'destroy'])->name('destroy');
+        Route::post('/{event}/restore', [EventController::class, 'restore'])
+            ->withTrashed()
+            ->name('restore');
+    });
+
+    // Laporan & Export Buku Besar (read-only termasuk Pengawas)
+    Route::prefix('laporan')->name('reports.')->group(function () {
+        Route::get('/', [ReportController::class, 'index'])->name('index');
+        Route::get('/export-csv', [ReportController::class, 'exportCsv'])->name('export.csv');
+        Route::get('/cetak', [ReportController::class, 'printView'])->name('print');
+    });
+
+    // Lihat Periode (semua role aktif bisa lihat; aksi ubah khusus System Admin)
+    Route::get('/periode', [PeriodController::class, 'index'])->name('periods.index');
+
+    // Khusus System Admin
+    Route::middleware('role:system_admin')->group(function () {
+        Route::post('/periode', [PeriodController::class, 'store'])->name('periods.store');
+        Route::put('/periode/{period}', [PeriodController::class, 'update'])->name('periods.update');
+        Route::post('/periode/{period}/activate', [PeriodController::class, 'activate'])->name('periods.activate');
+
+        Route::prefix('admin')->name('admin.')->group(function () {
+            Route::get('/pengaturan', [AppSettingController::class, 'index'])->name('settings.index');
+            Route::put('/pengaturan/{appSetting}', [AppSettingController::class, 'update'])->name('settings.update');
+
+            Route::get('/pengguna', [StaffUserController::class, 'index'])->name('users.index');
+            Route::post('/pengguna', [StaffUserController::class, 'store'])->name('users.store');
+            Route::put('/pengguna/{user}', [StaffUserController::class, 'update'])->name('users.update');
+            Route::post('/pengguna/{user}/toggle-active', [StaffUserController::class, 'toggleActive'])->name('users.toggle-active');
+
+            Route::get('/log-audit', [ActivityLogController::class, 'index'])->name('logs.index');
+        });
     });
 });
 
