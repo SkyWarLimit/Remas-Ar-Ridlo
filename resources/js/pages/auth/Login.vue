@@ -1,101 +1,177 @@
 <script setup lang="ts">
-import { Form, Head } from '@inertiajs/vue3';
-import InputError from '@/components/InputError.vue';
-import PasswordInput from '@/components/PasswordInput.vue';
-import TextLink from '@/components/TextLink.vue';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Spinner } from '@/components/ui/spinner';
-import { store } from '@/routes/login';
-import { request } from '@/routes/password';
-
-defineOptions({
-    layout: {
-        title: 'Log in to your account',
-        description: 'Enter your email and password below to log in',
-    },
-});
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import {
+    AlertCircle,
+    CheckCircle2,
+    Eye,
+    EyeOff,
+    Loader2,
+    Lock,
+    LogIn,
+    Mail,
+} from 'lucide-vue-next';
+import { computed, ref } from 'vue';
 
 defineProps<{
     status?: string;
-    canResetPassword: boolean;
+    canResetPassword?: boolean;
+    canRegister?: boolean;
 }>();
+
+const page = usePage();
+const showPassword = ref(false);
+
+const orgName = computed(
+    () =>
+        ((page.props.branding as { organization_name?: string } | undefined)?.organization_name) ||
+        'Remas Ar-Ridlo',
+);
+
+const form = useForm({
+    email: '',
+    password: '',
+    remember: false,
+});
+
+const submit = () => {
+    form.post('/login', {
+        onFinish: () => {
+            form.reset('password');
+        },
+    });
+};
 </script>
 
 <template>
-    <Head title="Log in" />
+    <Head :title="`Masuk Pengurus — ${orgName}`" />
 
-    <div
-        v-if="status"
-        class="mb-4 text-center text-sm font-medium text-green-600"
-    >
-        {{ status }}
-    </div>
-
-    <Form
-        v-bind="store.form()"
-        :reset-on-success="['password']"
-        v-slot="{ errors, processing }"
-        class="flex flex-col gap-6"
-    >
-        <div class="grid gap-6">
-            <div class="grid gap-2">
-                <Label for="email">Email address</Label>
-                <Input
-                    id="email"
-                    type="email"
-                    name="email"
-                    required
-                    v-focus
-                    :tabindex="1"
-                    autocomplete="email"
-                    placeholder="email@example.com"
-                />
-                <InputError :message="errors.email" />
-            </div>
-
-            <div class="grid gap-2">
-                <div class="flex items-center justify-between">
-                    <Label for="password">Password</Label>
-                    <TextLink
-                        v-if="canResetPassword"
-                        :href="request()"
-                        class="text-sm"
-                        :tabindex="5"
-                    >
-                        Forgot your password?
-                    </TextLink>
-                </div>
-                <PasswordInput
-                    id="password"
-                    name="password"
-                    required
-                    :tabindex="2"
-                    autocomplete="current-password"
-                    placeholder="Password"
-                />
-                <InputError :message="errors.password" />
-            </div>
-
-            <div class="flex items-center justify-between">
-                <Label for="remember" class="flex items-center space-x-3">
-                    <Checkbox id="remember" name="remember" :tabindex="3" />
-                    <span>Remember me</span>
-                </Label>
-            </div>
-
-            <Button
-                type="submit"
-                class="mt-4 w-full"
-                :tabindex="4"
-                :disabled="processing"
-                data-test="login-button"
-            >
-                <Spinner v-if="processing" />
-                Log in
-            </Button>
+    <div>
+        <div class="mb-6 border-t border-[#E7E5E4] pt-5 text-center">
+            <h1 class="text-xl font-extrabold tracking-tight text-[#1C1917]">
+                Masuk Panel Pengurus
+            </h1>
+            <p class="mt-1 text-sm text-[#57534E]">
+                Gunakan akun email dan password pengurus Anda untuk melanjutkan.
+            </p>
         </div>
-    </Form>
+
+        <!-- Status alert (misal setelah reset password) -->
+        <div
+            v-if="status"
+            class="mb-4 flex items-start gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-sm font-medium text-[#065F46]"
+            role="status"
+        >
+            <CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{{ status }}</span>
+        </div>
+
+        <form class="space-y-4" @submit.prevent="submit">
+            <!-- Email -->
+            <div>
+                <label for="email" class="mb-1.5 block text-sm font-semibold text-[#1C1917]">
+                    Alamat Email
+                </label>
+                <div class="relative">
+                    <Mail
+                        class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78716C]"
+                    />
+                    <input
+                        id="email"
+                        v-model="form.email"
+                        type="email"
+                        name="email"
+                        required
+                        autofocus
+                        autocomplete="email"
+                        placeholder="pengurus@arridlo.id"
+                        class="min-h-11 w-full rounded-xl border bg-[#FAFAF9] py-2.5 pr-4 pl-10 text-sm text-[#1C1917] placeholder:text-[#78716C] transition focus:border-[#059669] focus:bg-white focus:ring-2 focus:ring-[#059669]/20 focus:outline-none"
+                        :class="form.errors.email ? 'border-[#FECACA]' : 'border-[#E7E5E4]'"
+                    />
+                </div>
+                <p
+                    v-if="form.errors.email"
+                    class="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[#B91C1C]"
+                >
+                    <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{{ form.errors.email }}</span>
+                </p>
+            </div>
+
+            <!-- Password -->
+            <div>
+                <div class="mb-1.5 flex items-center justify-between gap-2">
+                    <label for="password" class="block text-sm font-semibold text-[#1C1917]">
+                        Password
+                    </label>
+                    <Link
+                        v-if="canResetPassword"
+                        href="/forgot-password"
+                        class="text-xs font-semibold text-[#065F46] hover:underline"
+                    >
+                        Lupa password?
+                    </Link>
+                </div>
+                <div class="relative">
+                    <Lock
+                        class="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#78716C]"
+                    />
+                    <input
+                        id="password"
+                        v-model="form.password"
+                        :type="showPassword ? 'text' : 'password'"
+                        name="password"
+                        required
+                        autocomplete="current-password"
+                        placeholder="Masukkan password"
+                        class="min-h-11 w-full rounded-xl border bg-[#FAFAF9] py-2.5 pr-11 pl-10 text-sm text-[#1C1917] placeholder:text-[#78716C] transition focus:border-[#059669] focus:bg-white focus:ring-2 focus:ring-[#059669]/20 focus:outline-none"
+                        :class="form.errors.password ? 'border-[#FECACA]' : 'border-[#E7E5E4]'"
+                    />
+                    <button
+                        type="button"
+                        class="absolute top-1/2 right-2.5 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#78716C] transition hover:bg-[#F5F5F4] hover:text-[#1C1917]"
+                        :aria-label="showPassword ? 'Sembunyikan password' : 'Tampilkan password'"
+                        @click="showPassword = !showPassword"
+                    >
+                        <EyeOff v-if="showPassword" class="h-4 w-4" />
+                        <Eye v-else class="h-4 w-4" />
+                    </button>
+                </div>
+                <p
+                    v-if="form.errors.password"
+                    class="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-[#B91C1C]"
+                >
+                    <AlertCircle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{{ form.errors.password }}</span>
+                </p>
+            </div>
+
+            <!-- Remember me -->
+            <div class="flex items-center justify-between pt-0.5">
+                <label class="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-[#57534E] select-none">
+                    <input
+                        v-model="form.remember"
+                        type="checkbox"
+                        name="remember"
+                        class="h-4 w-4 rounded border-[#E7E5E4] accent-[#065F46]"
+                    />
+                    <span>Ingat saya di perangkat ini</span>
+                </label>
+            </div>
+
+            <!-- Submit Button -->
+            <button
+                type="submit"
+                :disabled="form.processing"
+                class="btn-emerald mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold shadow-sm transition disabled:cursor-not-allowed disabled:opacity-70"
+            >
+                <Loader2 v-if="form.processing" class="h-4 w-4 animate-spin" />
+                <LogIn v-else class="h-4 w-4" />
+                <span>{{ form.processing ? 'Memproses...' : 'Masuk ke Dashboard' }}</span>
+            </button>
+        </form>
+
+        <p class="mt-5 rounded-xl bg-[#FAFAF9] px-3.5 py-2.5 text-center text-xs leading-relaxed text-[#57534E]">
+            Belum punya akun atau lupa akses? Hubungi <strong class="font-semibold text-[#1C1917]">System Admin</strong> untuk aktivasi akun pengurus.
+        </p>
+    </div>
 </template>

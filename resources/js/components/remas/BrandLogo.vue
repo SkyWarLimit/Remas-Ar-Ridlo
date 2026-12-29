@@ -84,7 +84,7 @@ const roundedClass = computed(() => {
             sizeClass,
             roundedClass,
             src && !imgError
-                ? 'border border-[#E7E5E4] bg-white p-0.5 shadow-sm'
+                ? 'bg-transparent'
                 : 'bg-hero-remas font-extrabold text-white shadow-sm',
         ]"
     >
