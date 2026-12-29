@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PaymentMedium;
 use App\Enums\VerificationStatus;
 use App\Enums\ZakatCategory;
+use App\Http\Requests\LookupZakatRequest;
 use App\Http\Requests\StoreTakjilDonationRequest;
 use App\Http\Requests\StoreZakatTransactionRequest;
 use App\Models\AppSetting;
@@ -17,7 +18,9 @@ use App\Services\ZakatService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -212,6 +215,175 @@ class PublicPortalController extends Controller
                 ])->values()->all(),
             ],
         ]);
+    }
+
+    public function lookupZakatForm(Request $request): Response
+    {
+        $prefillCode = mb_strtoupper(trim($request->string('kode')->toString()));
+
+        return Inertia::render('Public/ZakatLookup', [
+            'prefillCode' => $prefillCode,
+            'lookupResult' => null,
+            'orgProfile' => AppSetting::query()->where('key', 'org_profile')->value('value') ?? [],
+        ]);
+    }
+
+    public function lookupZakat(LookupZakatRequest $request): Response|RedirectResponse
+    {
+        $validated = $request->validated();
+        $code = $validated['code'];
+        $phoneInput = $validated['phone_verify'];
+
+        $query = ZakatTransaction::query()->with([
+            'period:id,name',
+            'items:id,zakat_transaction_id,category,payment_medium,qty,rice_kg,cash_amount',
+        ]);
+
+        $transaction = null;
+        if (preg_match('/^REF[\s\-]*0*(\d+)$/', $code, $matches) === 1) {
+            if (strlen($matches[1]) <= 18) {
+                $id = (int) $matches[1];
+                if ($id > 0) {
+                    $transaction = $query->where('id', $id)->first();
+                }
+            }
+        } else {
+            $transaction = $query->where('receipt_code', $code)->first();
+        }
+
+        if (! $transaction || ! $this->matchesLookupPhone($transaction->phone, $phoneInput)) {
+            return back()
+                ->withErrors([
+                    'lookup' => 'Data pengajuan tidak ditemukan atau verifikasi nomor WhatsApp tidak cocok.',
+                ])
+                ->withInput();
+        }
+
+        $refCode = 'REF-'.str_pad((string) $transaction->id, 4, '0', STR_PAD_LEFT);
+        $displayCode = $transaction->receipt_code ?: $refCode;
+        $orgProfile = AppSetting::query()->where('key', 'org_profile')->value('value') ?? [];
+
+        $totalRiceKg = round((float) $transaction->items
+            ->where('payment_medium', PaymentMedium::Beras)
+            ->sum(fn ($item) => (float) ($item->rice_kg ?? 0)), 2);
+
+        $totalCashAmount = (int) $transaction->items
+            ->where('payment_medium', PaymentMedium::Uang)
+            ->sum(fn ($item) => (int) ($item->cash_amount ?? 0));
+
+        $receiptUrl = $transaction->status === VerificationStatus::Verified
+            ? URL::signedRoute('receipts.show', ['zakatTransaction' => $transaction->id])
+            : null;
+
+        return Inertia::render('Public/ZakatLookup', [
+            'prefillCode' => $displayCode,
+            'lookupResult' => [
+                'reference_code' => $refCode,
+                'receipt_code' => $transaction->receipt_code,
+                'status' => $transaction->status->value,
+                'status_label' => $transaction->status->label(),
+                'reject_reason' => $transaction->status === VerificationStatus::Rejected
+                    ? $transaction->reject_reason
+                    : null,
+                'muzakki_name_masked' => $this->maskName($transaction->muzakki_name),
+                'phone_masked' => $this->maskPhone($transaction->phone),
+                'period_name' => $transaction->period?->name,
+                'submitted_at' => $transaction->created_at?->toIso8601String(),
+                'verified_at' => $transaction->verified_at?->toIso8601String(),
+                'total_rice_kg' => $totalRiceKg,
+                'total_cash_amount' => $totalCashAmount,
+                'items' => $transaction->items->map(fn ($item): array => [
+                    'category' => $item->category->value,
+                    'category_label' => $item->category->label(),
+                    'payment_medium' => $item->payment_medium->value,
+                    'qty' => $item->qty,
+                    'rice_kg' => $item->rice_kg !== null ? (float) $item->rice_kg : null,
+                    'cash_amount' => $item->cash_amount,
+                ])->values()->all(),
+                'receipt_url' => $receiptUrl,
+                'wa_committee_url' => $this->buildCommitteeWaUrl($orgProfile, $displayCode),
+            ],
+            'orgProfile' => $orgProfile,
+        ]);
+    }
+
+    private function matchesLookupPhone(?string $storedPhone, string $inputDigits): bool
+    {
+        $storedDigits = preg_replace('/\D+/', '', (string) $storedPhone) ?? '';
+        if ($storedDigits === '' || $inputDigits === '') {
+            return false;
+        }
+
+        if (strlen($inputDigits) === 4) {
+            return strlen($storedDigits) >= 4 && str_ends_with($storedDigits, $inputDigits);
+        }
+
+        return hash_equals(
+            $this->normalizePhoneDigits($storedDigits),
+            $this->normalizePhoneDigits($inputDigits)
+        );
+    }
+
+    private function normalizePhoneDigits(string $digits): string
+    {
+        if (str_starts_with($digits, '0')) {
+            return '62'.substr($digits, 1);
+        }
+
+        if (str_starts_with($digits, '8')) {
+            return '62'.$digits;
+        }
+
+        return $digits;
+    }
+
+    private function maskName(?string $name): string
+    {
+        $trimmed = trim((string) $name);
+        if ($trimmed === '') {
+            return '-';
+        }
+
+        $words = preg_split('/\s+/', $trimmed) ?: [];
+
+        return implode(' ', array_map(function (string $word): string {
+            $len = mb_strlen($word, 'UTF-8');
+            if ($len <= 1) {
+                return $word;
+            }
+
+            return mb_substr($word, 0, 1, 'UTF-8').str_repeat('*', min($len - 1, 4));
+        }, $words));
+    }
+
+    private function maskPhone(?string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', (string) $phone) ?? '';
+        if ($digits === '') {
+            return '-';
+        }
+
+        if (strlen($digits) <= 4) {
+            return str_repeat('•', strlen($digits));
+        }
+
+        return str_repeat('•', max(strlen($digits) - 4, 4)).substr($digits, -4);
+    }
+
+    private function buildCommitteeWaUrl(array $orgProfile, string $code): ?string
+    {
+        $raw = (string) ($orgProfile['whatsapp_committee'] ?? '');
+        $digits = preg_replace('/\D+/', '', $raw) ?? '';
+        if ($digits === '') {
+            return null;
+        }
+
+        $digits = $this->normalizePhoneDigits($digits);
+        $mosqueName = $orgProfile['mosque_name'] ?? 'Masjid Ar-Ridlo';
+        $message = "Assalamu'alaikum Panitia {$mosqueName}.\n"
+            ."Saya ingin menanyakan status zakat/donasi saya dengan kode {$code}.";
+
+        return 'https://wa.me/'.$digits.'?text='.rawurlencode($message);
     }
 
     private function activePeriod(): ?Period

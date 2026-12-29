@@ -11,6 +11,7 @@ import {
     Minus,
     Plus,
     QrCode,
+    Search,
     ShieldCheck,
     Trash2,
     UploadCloud,
@@ -409,18 +410,25 @@ onBeforeUnmount(() => {
                             Konfirmasi ke WA Panitia
                         </a>
                         <Link
+                            :href="`/cek-zakat?kode=${encodeURIComponent(submittedRef.code)}`"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                        >
+                            <Search class="h-4 w-4" />
+                            Cek Status Pengajuan
+                        </Link>
+                        <button
+                            type="button"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-5 py-2.5 text-sm font-semibold text-[#1C1917] hover:bg-[#FAFAF9]"
+                            @click="startNewSubmission"
+                        >
+                            Ajukan Lagi
+                        </button>
+                        <Link
                             href="/"
                             class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-5 py-2.5 text-sm font-semibold text-[#1C1917] hover:bg-[#FAFAF9]"
                         >
                             Kembali ke Beranda
                         </Link>
-                        <button
-                            type="button"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-2.5 text-sm font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
-                            @click="startNewSubmission"
-                        >
-                            Ajukan Lagi
-                        </button>
                     </div>
                 </div>
             </div>

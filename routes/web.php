@@ -25,6 +25,13 @@ Route::post('/ajukan-zakat', [PublicPortalController::class, 'storeZakat'])
     ->middleware('throttle:10,1')
     ->name('public.zakat.store');
 
+Route::get('/cek-zakat', [PublicPortalController::class, 'lookupZakatForm'])
+    ->middleware('throttle:30,1')
+    ->name('public.zakat.lookup');
+Route::post('/cek-zakat', [PublicPortalController::class, 'lookupZakat'])
+    ->middleware('throttle:6,1')
+    ->name('public.zakat.lookup.search');
+
 Route::get('/jadwal-takjil', [PublicPortalController::class, 'takjilCalendar'])->name('public.takjil.index');
 Route::post('/jadwal-takjil', [PublicPortalController::class, 'storeTakjil'])
     ->middleware('throttle:10,1')
