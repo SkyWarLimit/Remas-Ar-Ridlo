@@ -2,18 +2,24 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeft,
+    Check,
     CheckCircle2,
+    Copy,
     HeartHandshake,
     Info,
     MessageCircle,
     Minus,
     Plus,
+    QrCode,
     ShieldCheck,
     Trash2,
+    UploadCloud,
     Wallet,
     Wheat,
+    X,
+    ZoomIn,
 } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import { formatKg, formatRupiah } from '@/lib/format';
@@ -27,28 +33,52 @@ interface FormItemRow {
     note: string;
 }
 
-const props = defineProps<{
-    period: {
-        id: number;
-        name: string;
-        settings: {
-            beras_per_jiwa_kg?: number;
-            uang_per_jiwa?: number;
-            fidyah_per_hari?: number;
+const props = withDefaults(
+    defineProps<{
+        period: {
+            id: number;
+            name: string;
+            settings: {
+                beras_per_jiwa_kg?: number;
+                uang_per_jiwa?: number;
+                fidyah_per_hari?: number;
+            } | null;
         } | null;
-    } | null;
-    enabled: boolean;
-    orgProfile: {
-        organization_name?: string;
-        mosque_name?: string;
-        whatsapp_committee?: string;
-    };
-    categories: Array<{ value: string; label: string }>;
-    mediums: Array<{ value: string; label: string }>;
-}>();
+        enabled: boolean;
+        riceEnabled?: boolean;
+        paymentQris?: {
+            qris_image_url: string | null;
+            qris_label: string | null;
+            bank_account_info: string | null;
+        };
+        orgProfile: {
+            organization_name?: string;
+            mosque_name?: string;
+            whatsapp_committee?: string;
+        };
+        categories: Array<{ value: string; label: string }>;
+        mediums: Array<{ value: string; label: string }>;
+    }>(),
+    {
+        riceEnabled: true,
+        paymentQris: () => ({
+            qris_image_url: null,
+            qris_label: null,
+            bank_account_info: null,
+        }),
+    },
+);
 
 const page = usePage();
 const hideSubmitted = ref(false);
+const qrisZoomOpen = ref(false);
+const copiedRef = ref(false);
+const copiedBank = ref(false);
+
+const proofInputRef = ref<HTMLInputElement | null>(null);
+const proofPreviewUrl = ref<string | null>(null);
+
+const isRiceEnabled = computed(() => props.riceEnabled !== false);
 
 const submittedRef = computed(() => {
     if (hideSubmitted.value) return null;
@@ -56,28 +86,91 @@ const submittedRef = computed(() => {
     return refData ?? null;
 });
 
-const defaultItem = (): FormItemRow => ({
-    category: 'zakat_fitrah',
-    payment_medium: 'beras',
-    qty: 1,
-    rice_kg: props.period?.settings?.beras_per_jiwa_kg ?? 2.5,
-    cash_amount: '',
-    note: '',
-});
+const defaultItem = (): FormItemRow => {
+    if (isRiceEnabled.value) {
+        return {
+            category: 'zakat_fitrah',
+            payment_medium: 'beras',
+            qty: 1,
+            rice_kg: props.period?.settings?.beras_per_jiwa_kg ?? 2.5,
+            cash_amount: '',
+            note: '',
+        };
+    }
 
-const form = useForm({
+    return {
+        category: 'zakat_fitrah',
+        payment_medium: 'uang',
+        qty: 1,
+        rice_kg: '',
+        cash_amount: props.period?.settings?.uang_per_jiwa ?? 45000,
+        note: '',
+    };
+};
+
+const form = useForm<{
+    period_id: number;
+    muzakki_name: string;
+    phone: string;
+    rt_rw: string;
+    address: string;
+    show_on_board: boolean;
+    hide_address_on_board: boolean;
+    payment_proof: File | null;
+    items: FormItemRow[];
+}>({
     period_id: props.period?.id ?? 0,
     muzakki_name: '',
     phone: '',
     rt_rw: '',
+    address: '',
     show_on_board: false,
-    items: [defaultItem()] as FormItemRow[],
+    hide_address_on_board: false,
+    payment_proof: null,
+    items: [defaultItem()],
 });
 
 const errorsMap = computed(() => form.errors as Record<string, string>);
 
 const itemError = (index: number, field: string): string | undefined => {
     return errorsMap.value[`items.${index}.${field}`];
+};
+
+const hasCashItem = computed(() => form.items.some((item) => item.payment_medium === 'uang'));
+
+const clearProof = () => {
+    if (proofPreviewUrl.value) {
+        URL.revokeObjectURL(proofPreviewUrl.value);
+        proofPreviewUrl.value = null;
+    }
+    if (proofInputRef.value) {
+        proofInputRef.value.value = '';
+    }
+    form.payment_proof = null;
+    form.clearErrors('payment_proof');
+};
+
+watch(hasCashItem, (needsProof) => {
+    if (!needsProof && form.payment_proof) {
+        clearProof();
+    }
+});
+
+const onProofChange = (event: Event) => {
+    const target = event.target as HTMLInputElement;
+    const file = target.files?.[0] ?? null;
+
+    if (proofPreviewUrl.value) {
+        URL.revokeObjectURL(proofPreviewUrl.value);
+        proofPreviewUrl.value = null;
+    }
+
+    form.clearErrors('payment_proof');
+    form.payment_proof = file;
+
+    if (file) {
+        proofPreviewUrl.value = URL.createObjectURL(file);
+    }
 };
 
 const addItemRow = () => {
@@ -98,6 +191,8 @@ const removeItemRow = (index: number) => {
 };
 
 const switchMedium = (item: FormItemRow, medium: 'beras' | 'uang') => {
+    if (medium === 'beras' && !isRiceEnabled.value) return;
+
     item.payment_medium = medium;
     if (medium === 'beras') {
         item.cash_amount = '';
@@ -161,29 +256,62 @@ const waCommitteeUrl = computed(() => {
     if (!digits || !submittedRef.value) return null;
     if (digits.startsWith('0')) digits = '62' + digits.slice(1);
     else if (digits.startsWith('8')) digits = '62' + digits;
-    const text = `Assalamu'alaikum Panitia ${props.orgProfile.mosque_name || 'Masjid Ar-Ridlo'}.\nSaya telah mengirim pengajuan zakat/donasi mandiri dengan kode referensi ${submittedRef.value.code}. Mohon informasi untuk konfirmasi penyerahan.`;
+    const text = `Assalamu'alaikum Panitia ${props.orgProfile.mosque_name || 'Masjid Ar-Ridlo'}.\nSaya telah mengirim pengajuan zakat/donasi mandiri dengan kode referensi ${submittedRef.value.code}. Mohon informasi untuk konfirmasi penyerahan/verifikasi.`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 });
 
+const copyText = async (text: string, target: 'ref' | 'bank') => {
+    try {
+        await navigator.clipboard.writeText(text);
+        if (target === 'ref') {
+            copiedRef.value = true;
+            setTimeout(() => (copiedRef.value = false), 2200);
+        } else {
+            copiedBank.value = true;
+            setTimeout(() => (copiedBank.value = false), 2200);
+        }
+    } catch {
+        // Fallback diam bila clipboard diblokir browser
+    }
+};
+
 const submit = () => {
     hideSubmitted.value = false;
-    form.transform((data) => ({
-        period_id: data.period_id,
-        muzakki_name: data.muzakki_name,
-        phone: data.phone.trim() || null,
-        rt_rw: data.rt_rw.trim() || null,
-        show_on_board: data.show_on_board,
-        items: data.items.map((item) => ({
-            category: item.category,
-            payment_medium: item.payment_medium,
-            qty: item.qty === '' ? null : Number(item.qty),
-            rice_kg: item.payment_medium === 'beras' && item.rice_kg !== '' ? Number(item.rice_kg) : null,
-            cash_amount: item.payment_medium === 'uang' && item.cash_amount !== '' ? Number(item.cash_amount) : null,
-            note: item.note.trim() || null,
-        })),
-    })).post('/ajukan-zakat', {
+
+    if (hasCashItem.value && !form.payment_proof) {
+        form.setError('payment_proof', 'Bukti pembayaran wajib diunggah jika terdapat setoran berupa uang.');
+        return;
+    }
+
+    form.transform((data) => {
+        const payload: Record<string, any> = {
+            period_id: data.period_id,
+            muzakki_name: data.muzakki_name.trim(),
+            phone: data.phone.trim(),
+            rt_rw: data.rt_rw.trim() || null,
+            address: data.address.trim(),
+            show_on_board: data.show_on_board ? 1 : 0,
+            hide_address_on_board: data.hide_address_on_board ? 1 : 0,
+            items: data.items.map((item) => ({
+                category: item.category,
+                payment_medium: item.payment_medium,
+                qty: item.qty === '' ? null : Number(item.qty),
+                rice_kg: item.payment_medium === 'beras' && item.rice_kg !== '' ? Number(item.rice_kg) : null,
+                cash_amount: item.payment_medium === 'uang' && item.cash_amount !== '' ? Number(item.cash_amount) : null,
+                note: item.note.trim() || null,
+            })),
+        };
+
+        if (hasCashItem.value && data.payment_proof instanceof File) {
+            payload.payment_proof = data.payment_proof;
+        }
+
+        return payload;
+    }).post('/ajukan-zakat', {
+        forceFormData: true,
         preserveScroll: true,
         onSuccess: () => {
+            clearProof();
             form.reset();
             form.period_id = props.period?.id ?? 0;
             form.items = [defaultItem()];
@@ -194,6 +322,18 @@ const submit = () => {
 const startNewSubmission = () => {
     hideSubmitted.value = true;
 };
+
+const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && qrisZoomOpen.value) {
+        qrisZoomOpen.value = false;
+    }
+};
+
+onMounted(() => window.addEventListener('keydown', onKeyDown));
+onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKeyDown);
+    if (proofPreviewUrl.value) URL.revokeObjectURL(proofPreviewUrl.value);
+});
 </script>
 
 <template>
@@ -237,12 +377,23 @@ const startNewSubmission = () => {
                     <div class="space-y-2">
                         <StatusBadge :value="submittedRef.status" :label="submittedRef.status_label" />
                         <h2 class="text-xl font-extrabold text-[#1C1917]">Pengajuan Berhasil Dikirim</h2>
-                        <p class="text-sm text-[#57534E]">Kode Referensi Sementara Anda:</p>
-                        <div class="mx-auto w-fit rounded-xl border border-dashed border-[#FDE68A] bg-[#FFFBEB] px-6 py-3 text-2xl font-extrabold tracking-wide text-[#B45309] tabular-nums">
-                            {{ submittedRef.code }}
+                        <p class="text-sm text-[#57534E]">Simpan Kode Referensi Sementara Anda:</p>
+                        <div class="flex items-center justify-center gap-2">
+                            <div class="rounded-xl border border-dashed border-[#FDE68A] bg-[#FFFBEB] px-6 py-3 text-2xl font-extrabold tracking-wide text-[#B45309] tabular-nums">
+                                {{ submittedRef.code }}
+                            </div>
+                            <button
+                                type="button"
+                                class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-bold text-[#1C1917] hover:bg-[#F5F5F4]"
+                                @click="copyText(submittedRef.code, 'ref')"
+                            >
+                                <Check v-if="copiedRef" class="h-4 w-4 text-[#059669]" />
+                                <Copy v-else class="h-4 w-4" />
+                                {{ copiedRef ? 'Tersalin' : 'Salin' }}
+                            </button>
                         </div>
                         <p class="mx-auto max-w-md pt-1 text-xs leading-relaxed text-[#57534E]">
-                            Ini belum merupakan kuitansi resmi. Nomor kuitansi sah (<strong>ZKT-...</strong>) baru akan diterbitkan setelah panitia menerima pembayaran dan memverifikasi pengajuan Anda.
+                            Ini belum merupakan kuitansi resmi. Nomor kuitansi sah (<strong>ZKT-...</strong>) baru akan diterbitkan setelah panitia memeriksa pembayaran dan memverifikasi pengajuan Anda.
                         </p>
                     </div>
 
@@ -316,16 +467,20 @@ const startNewSubmission = () => {
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label class="mb-1.5 block text-sm font-semibold text-[#1C1917]" for="phone">
-                                No. WhatsApp <span class="text-xs font-normal text-[#78716C]">(opsional)</span>
+                                No. WhatsApp <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="phone"
                                 v-model="form.phone"
                                 type="tel"
+                                required
                                 placeholder="081234567890"
                                 class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15"
                             />
-                            <p class="mt-1 text-xs text-[#78716C]">Hanya untuk kirim kuitansi, tidak tampil di papan publik.</p>
+                            <p v-if="form.errors.phone" class="mt-1 text-xs font-medium text-[#DC2626]">
+                                {{ form.errors.phone }}
+                            </p>
+                            <p class="mt-1 text-xs text-[#78716C]">Hanya untuk verifikasi &amp; kirim kuitansi, tidak tampil publik.</p>
                         </div>
 
                         <div>
@@ -339,22 +494,141 @@ const startNewSubmission = () => {
                                 placeholder="Contoh: 02/05"
                                 class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15"
                             />
+                            <p v-if="form.errors.rt_rw" class="mt-1 text-xs font-medium text-[#DC2626]">
+                                {{ form.errors.rt_rw }}
+                            </p>
                         </div>
                     </div>
 
-                    <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
-                        <input
-                            v-model="form.show_on_board"
-                            type="checkbox"
-                            class="mt-0.5 h-4 w-4 rounded border-[#D6D3D1] accent-[#065F46]"
+                    <div>
+                        <label class="mb-1.5 block text-sm font-semibold text-[#1C1917]" for="address">
+                            Alamat Lengkap <span class="text-[#DC2626]">*</span>
+                        </label>
+                        <textarea
+                            id="address"
+                            v-model="form.address"
+                            rows="2"
+                            required
+                            placeholder="Contoh: Jl. Melati No. 12, Blok B"
+                            class="w-full rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15"
                         />
-                        <div class="text-sm">
-                            <p class="font-semibold text-[#1C1917]">Tampilkan nama saya di Papan Rekap Live</p>
-                            <p class="text-xs text-[#57534E]">
-                                Jika tidak dicentang, nama Anda otomatis disamarkan menjadi <strong>Hamba Allah</strong>.
+                        <p v-if="form.errors.address" class="mt-1 text-xs font-medium text-[#DC2626]">
+                            {{ form.errors.address }}
+                        </p>
+                    </div>
+
+                    <div class="space-y-2.5">
+                        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                            <input
+                                v-model="form.show_on_board"
+                                type="checkbox"
+                                class="mt-0.5 h-4 w-4 rounded border-[#D6D3D1] accent-[#065F46]"
+                            />
+                            <div class="text-sm">
+                                <p class="font-semibold text-[#1C1917]">Tampilkan nama saya di Papan Rekap Live</p>
+                                <p class="text-xs text-[#57534E]">
+                                    Jika tidak dicentang, nama Anda otomatis disamarkan menjadi <strong>Hamba Allah</strong>.
+                                </p>
+                            </div>
+                        </label>
+
+                        <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/60 p-3.5">
+                            <input
+                                v-model="form.hide_address_on_board"
+                                type="checkbox"
+                                class="mt-0.5 h-4 w-4 rounded border-[#D6D3D1] accent-[#D97706]"
+                            />
+                            <div class="text-sm">
+                                <p class="font-semibold text-[#1C1917]">Sembunyikan alamat saya di Papan Rekap Live</p>
+                                <p class="text-xs text-[#92400E]">
+                                    <strong>Catatan privasi:</strong> jika tidak dicentang, alamat Anda dapat tampil pada Papan Rekap Live publik. Di kuitansi digital resmi, alamat asli tetap dicantumkan.
+                                </p>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- QRIS Pembayaran Statis (Tepat di Atas Rincian Setoran) -->
+                <div class="space-y-4 rounded-2xl border border-[#A7F3D0] bg-white p-5 sm:p-6">
+                    <div class="flex items-start justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <QrCode class="h-5 w-5 text-[#065F46]" />
+                                <h2 class="text-base font-bold text-[#1C1917]">Pembayaran Non-Tunai (QRIS / Rekening)</h2>
+                            </div>
+                            <p class="mt-1 text-xs text-[#57534E]">
+                                Khusus setoran berupa uang, silakan lakukan transfer/scan QRIS resmi berikut sebelum mengunggah bukti pembayaran di bawah.
                             </p>
                         </div>
-                    </label>
+                        <div
+                            v-if="totalCashAmount > 0"
+                            class="hidden shrink-0 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-right sm:block"
+                        >
+                            <p class="text-[10px] font-bold text-[#065F46] uppercase">Total Uang</p>
+                            <p class="text-sm font-extrabold text-[#1C1917] tabular-nums">{{ formatRupiah(totalCashAmount) }}</p>
+                        </div>
+                    </div>
+
+                    <div class="grid gap-4 md:grid-cols-12 md:items-center">
+                        <div class="md:col-span-5">
+                            <button
+                                v-if="paymentQris?.qris_image_url"
+                                type="button"
+                                class="group relative mx-auto flex w-full max-w-[240px] flex-col items-center overflow-hidden rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 transition hover:border-[#065F46]"
+                                @click="qrisZoomOpen = true"
+                            >
+                                <img
+                                    :src="paymentQris.qris_image_url"
+                                    :alt="paymentQris.qris_label || 'QRIS Masjid'"
+                                    class="aspect-square w-full rounded-xl bg-white object-contain"
+                                />
+                                <span class="mt-2 inline-flex items-center gap-1 text-[11px] font-bold text-[#065F46]">
+                                    <ZoomIn class="h-3.5 w-3.5" />
+                                    Ketuk untuk perbesar QRIS
+                                </span>
+                            </button>
+                            <div
+                                v-else
+                                class="flex min-h-[160px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#D6D3D1] bg-[#FAFAF9] p-5 text-center"
+                            >
+                                <QrCode class="mb-2 h-8 w-8 text-[#A8A29E]" />
+                                <p class="text-xs font-semibold text-[#57534E]">Foto QRIS belum tersedia</p>
+                                <p class="mt-0.5 text-[11px] text-[#78716C]">Gunakan info rekening di samping atau konfirmasi ke panitia.</p>
+                            </div>
+                        </div>
+
+                        <div class="space-y-3 md:col-span-7">
+                            <div v-if="paymentQris?.qris_label" class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-4 py-2.5">
+                                <p class="text-[11px] font-bold text-[#78716C] uppercase">Nama Merchant / QRIS</p>
+                                <p class="mt-0.5 text-sm font-bold text-[#1C1917]">{{ paymentQris.qris_label }}</p>
+                            </div>
+
+                            <div v-if="paymentQris?.bank_account_info" class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
+                                <div class="flex items-center justify-between gap-2">
+                                    <p class="text-[11px] font-bold text-[#78716C] uppercase">Rekening Cadangan</p>
+                                    <button
+                                        type="button"
+                                        class="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#065F46] hover:bg-[#ECFDF5]"
+                                        @click="copyText(paymentQris.bank_account_info, 'bank')"
+                                    >
+                                        <Check v-if="copiedBank" class="h-3 w-3" />
+                                        <Copy v-else class="h-3 w-3" />
+                                        {{ copiedBank ? 'Tersalin' : 'Salin' }}
+                                    </button>
+                                </div>
+                                <p class="mt-1.5 text-sm font-semibold whitespace-pre-line text-[#1C1917] tabular-nums">
+                                    {{ paymentQris.bank_account_info }}
+                                </p>
+                            </div>
+
+                            <p
+                                v-if="!paymentQris?.qris_label && !paymentQris?.bank_account_info"
+                                class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-xs text-[#57534E]"
+                            >
+                                Informasi rekening belum diatur oleh admin. Anda tetap dapat memilih setoran beras (bila dibuka) atau menghubungi panitia sebelum mengirim transfer.
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Rincian Setoran Multi-Item -->
@@ -368,6 +642,14 @@ const startNewSubmission = () => {
                                 Fidyah {{ formatRupiah(period.settings?.fidyah_per_hari ?? 30000) }}/hari
                             </p>
                         </div>
+                    </div>
+
+                    <div
+                        v-if="!isRiceEnabled"
+                        class="flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#92400E]"
+                    >
+                        <Info class="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+                        <span>Pengajuan zakat berupa <strong>beras</strong> secara mandiri sedang ditutup. Pilih medium <strong>Uang</strong> atau serahkan beras langsung ke meja panitia.</span>
                     </div>
 
                     <div
@@ -414,7 +696,8 @@ const startNewSubmission = () => {
                                         v-for="med in mediums"
                                         :key="med.value"
                                         type="button"
-                                        class="flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition"
+                                        :disabled="med.value === 'beras' && !isRiceEnabled"
+                                        class="flex min-h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40"
                                         :class="
                                             item.payment_medium === med.value
                                                 ? med.value === 'beras'
@@ -530,10 +813,75 @@ const startNewSubmission = () => {
                     </div>
                 </div>
 
+                <!-- Upload Bukti Pembayaran (Wajib jika ada item uang) -->
+                <div v-if="hasCashItem" class="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-5 sm:p-6">
+                    <div>
+                        <h2 class="text-base font-bold text-[#1C1917]">
+                            Upload Bukti Pembayaran <span class="text-[#DC2626]">*</span>
+                        </h2>
+                        <p class="mt-0.5 text-xs text-[#57534E]">
+                            Wajib karena terdapat setoran berupa uang. Format PNG, JPG, atau WebP (maks. 2 MB). Disimpan secara privat dan hanya dapat dilihat oleh panitia.
+                        </p>
+                    </div>
+
+                    <input
+                        ref="proofInputRef"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        class="hidden"
+                        @change="onProofChange"
+                    />
+
+                    <div
+                        v-if="!proofPreviewUrl"
+                        class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#A7F3D0] bg-[#ECFDF5]/40 px-4 py-8 text-center transition hover:bg-[#ECFDF5]/70"
+                        @click="proofInputRef?.click()"
+                    >
+                        <UploadCloud class="h-8 w-8 text-[#065F46]" />
+                        <p class="text-sm font-bold text-[#1C1917]">Pilih Screenshot / Foto Bukti Transfer</p>
+                        <p class="text-xs text-[#57534E]">Klik untuk memilih file dari galeri atau kamera</p>
+                    </div>
+
+                    <div
+                        v-else
+                        class="flex flex-col gap-4 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-4 sm:flex-row sm:items-center"
+                    >
+                        <img
+                            :src="proofPreviewUrl"
+                            alt="Pratinjau bukti pembayaran"
+                            class="h-28 w-28 shrink-0 rounded-xl border border-[#E7E5E4] bg-white object-cover"
+                        />
+                        <div class="min-w-0 flex-1 space-y-2">
+                            <p class="truncate text-sm font-bold text-[#1C1917]">{{ form.payment_proof?.name }}</p>
+                            <p class="text-xs text-[#57534E]">Siap dikirim bersama pengajuan Anda.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <button
+                                    type="button"
+                                    class="rounded-xl border border-[#E7E5E4] bg-white px-3 py-1.5 text-xs font-bold text-[#1C1917] hover:bg-[#F5F5F4]"
+                                    @click="proofInputRef?.click()"
+                                >
+                                    Ganti Foto
+                                </button>
+                                <button
+                                    type="button"
+                                    class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#B91C1C] hover:bg-[#FEE2E2]"
+                                    @click="clearProof"
+                                >
+                                    Hapus
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p v-if="form.errors.payment_proof" class="text-xs font-semibold text-[#DC2626]">
+                        {{ form.errors.payment_proof }}
+                    </p>
+                </div>
+
                 <div class="flex flex-col gap-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
                     <p class="flex items-center gap-2 text-xs text-[#57534E]">
                         <ShieldCheck class="h-4 w-4 shrink-0 text-[#065F46]" />
-                        <span>Nomor HP &amp; RT/RW dijaga kerahasiaannya dan hanya dipakai panitia.</span>
+                        <span>Nomor HP, RT/RW &amp; bukti pembayaran disimpan privat hanya untuk panitia.</span>
                     </p>
                     <button
                         type="submit"
@@ -547,9 +895,37 @@ const startNewSubmission = () => {
 
                 <p class="flex items-start gap-2 px-1 text-xs text-[#78716C]">
                     <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    Pengajuan ini belum berupa pembayaran otomatis. Silakan serahkan zakat/donasi ke meja panitia agar status berubah menjadi Terverifikasi dan kuitansi resmi terbit.
+                    Pengajuan tidak langsung disahkan secara otomatis. Panitia akan memeriksa bukti pembayaran atau penerimaan beras terlebih dahulu sebelum menerbitkan kuitansi resmi.
                 </p>
             </form>
+        </div>
+
+        <!-- QRIS Zoom Modal -->
+        <div v-if="qrisZoomOpen && paymentQris?.qris_image_url" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-black/70 backdrop-blur-[1px]" @click="qrisZoomOpen = false" />
+            <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-4 shadow-2xl sm:p-5">
+                <div class="mb-3 flex items-center justify-between gap-2">
+                    <p class="truncate text-sm font-bold text-[#1C1917]">
+                        {{ paymentQris.qris_label || 'Scan QRIS Pembayaran' }}
+                    </p>
+                    <button
+                        type="button"
+                        class="rounded-xl p-1.5 text-[#57534E] hover:bg-[#F5F5F4]"
+                        aria-label="Tutup pratinjau QRIS"
+                        @click="qrisZoomOpen = false"
+                    >
+                        <X class="h-5 w-5" />
+                    </button>
+                </div>
+                <img
+                    :src="paymentQris.qris_image_url"
+                    :alt="paymentQris.qris_label || 'QRIS Masjid'"
+                    class="max-h-[75vh] w-full rounded-xl border border-[#E7E5E4] bg-white object-contain"
+                />
+                <p v-if="totalCashAmount > 0" class="mt-3 text-center text-xs font-semibold text-[#065F46] tabular-nums">
+                    Nominal setoran uang: {{ formatRupiah(totalCashAmount) }}
+                </p>
+            </div>
         </div>
     </PublicLayout>
 </template>

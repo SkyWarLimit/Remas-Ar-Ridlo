@@ -8,6 +8,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
+
 class UpdateZakatTransactionRequest extends FormRequest
 {
     public function authorize(): bool
@@ -20,9 +21,11 @@ class UpdateZakatTransactionRequest extends FormRequest
         return [
             'ledger_ref' => ['sometimes', 'nullable', 'string', 'max:100'],
             'muzakki_name' => ['sometimes', 'required', 'string', 'max:150'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'phone' => ['sometimes', 'required', 'string', 'max:30'],
             'rt_rw' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'address' => ['sometimes', 'required', 'string', 'max:500'],
             'show_on_board' => ['sometimes', 'boolean'],
+            'hide_address_on_board' => ['sometimes', 'boolean'],
             'items' => ['sometimes', 'nullable', 'array', 'min:1', 'max:20'],
             'items.*.category' => ['required_with:items', Rule::enum(ZakatCategory::class)],
             'items.*.payment_medium' => ['required_with:items', Rule::enum(PaymentMedium::class)],
@@ -30,6 +33,15 @@ class UpdateZakatTransactionRequest extends FormRequest
             'items.*.rice_kg' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
             'items.*.cash_amount' => ['nullable', 'integer', 'min:1', 'max:1000000000'],
             'items.*.note' => ['nullable', 'string', 'max:500'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'muzakki_name.required' => 'Nama muzakki wajib diisi.',
+            'phone.required' => 'Nomor WhatsApp wajib diisi.',
+            'address.required' => 'Alamat muzakki wajib diisi.',
         ];
     }
 

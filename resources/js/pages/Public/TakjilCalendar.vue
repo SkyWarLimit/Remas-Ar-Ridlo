@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3';
-import { CalendarDays, CheckCircle2, Clock, Info, Plus, X } from 'lucide-vue-next';
+import { CalendarDays, CheckCircle2, Clock, Info, Plus, Truck, UserCheck, X } from 'lucide-vue-next';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
@@ -10,7 +10,6 @@ interface TakjilEntry {
     id: number;
     donor_name: string;
     portion_count: number | null;
-    menu_note: string | null;
     status: string;
     status_label: string;
 }
@@ -58,8 +57,10 @@ const form = useForm({
     donation_date: '' as string | null,
     donor_name: '',
     phone: '',
+    address: '',
     portion_count: '' as number | string,
     menu_note: '',
+    delivery_method: 'diantar_donatur' as 'diantar_donatur' | 'diambil_panitia',
 });
 
 const errorsMap = computed(() => form.errors as Record<string, string>);
@@ -82,14 +83,17 @@ const submit = () => {
         period_id: data.period_id,
         ramadan_day: data.ramadan_day,
         donation_date: data.donation_date || null,
-        donor_name: data.donor_name,
-        phone: data.phone.trim() || null,
+        donor_name: data.donor_name.trim(),
+        phone: data.phone.trim(),
+        address: data.address.trim(),
         portion_count: data.portion_count === '' ? null : Number(data.portion_count),
-        menu_note: data.menu_note.trim() || null,
+        menu_note: data.menu_note.trim(),
+        delivery_method: data.delivery_method,
     })).post('/jadwal-takjil', {
         preserveScroll: true,
         onSuccess: () => {
-            form.reset('donor_name', 'phone', 'portion_count', 'menu_note');
+            form.reset('donor_name', 'phone', 'address', 'portion_count', 'menu_note');
+            form.delivery_method = 'diantar_donatur';
             closeModal();
         },
     });
@@ -204,11 +208,11 @@ onUnmounted(() => {
 
                     <p class="flex items-center gap-1.5 text-xs text-[#78716C]">
                         <Info class="h-3.5 w-3.5 shrink-0" />
-                        Nomor WhatsApp donatur tidak ditampilkan ke publik.
+                        Nomor WhatsApp, alamat, catatan menu, dan metode pengantaran hanya terlihat oleh panitia.
                     </p>
                 </div>
 
-                <!-- Right: Selected Day Detail -->
+                <!-- Right: Selected Day Detail (Tanpa menu_note / PII) -->
                 <aside v-if="selectedDay" class="rounded-2xl border border-[#E7E5E4] bg-white p-5 lg:sticky lg:top-24 lg:col-span-4">
                     <div class="border-b border-[#E7E5E4] pb-4">
                         <p class="text-xs font-bold tracking-wide text-[#065F46] uppercase">
@@ -253,13 +257,8 @@ onUnmounted(() => {
                                 <p class="text-sm font-bold text-[#1C1917]">{{ entry.donor_name }}</p>
                                 <StatusBadge :value="entry.status" :label="entry.status_label" />
                             </div>
-                            <p class="text-xs font-medium text-[#57534E]">
-                                <span v-if="entry.portion_count" class="font-semibold text-[#065F46] tabular-nums">
-                                    {{ entry.portion_count }} porsi
-                                </span>
-                                <span v-if="entry.portion_count && entry.menu_note"> • </span>
-                                <span v-if="entry.menu_note">{{ entry.menu_note }}</span>
-                                <span v-if="!entry.portion_count && !entry.menu_note">Menu menyusul</span>
+                            <p v-if="entry.portion_count" class="text-xs font-semibold text-[#065F46] tabular-nums">
+                                {{ entry.portion_count }} porsi
                             </p>
                         </div>
                     </div>
@@ -280,7 +279,7 @@ onUnmounted(() => {
         <!-- Self-Service Registration Modal -->
         <div v-if="modalOpen" class="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
             <div class="absolute inset-0 bg-black/40 backdrop-blur-[1px]" @click="closeModal" />
-            <div class="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+            <div class="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
                 <div class="mb-4 flex items-start justify-between gap-2">
                     <div>
                         <p class="text-xs font-bold text-[#065F46] uppercase">Daftar Takjil Mandiri</p>
@@ -324,47 +323,107 @@ onUnmounted(() => {
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div>
                             <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="takjil_phone">
-                                No. WhatsApp <span class="font-normal text-[#78716C]">(opsional)</span>
+                                No. WhatsApp <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="takjil_phone"
                                 v-model="form.phone"
                                 type="tel"
+                                required
                                 placeholder="081234567890"
                                 class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
                             />
+                            <p v-if="form.errors.phone" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.phone }}</p>
                         </div>
 
                         <div>
                             <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="portion_count">
-                                Perkiraan Porsi <span class="font-normal text-[#78716C]">(opsional)</span>
+                                Perkiraan Porsi <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="portion_count"
                                 v-model="form.portion_count"
                                 type="number"
                                 min="1"
+                                required
                                 placeholder="Contoh: 50"
                                 class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
                             />
+                            <p v-if="form.errors.portion_count" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.portion_count }}</p>
                         </div>
                     </div>
 
                     <div>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="takjil_address">
+                            Alamat Lengkap <span class="text-[#DC2626]">*</span>
+                        </label>
+                        <textarea
+                            id="takjil_address"
+                            v-model="form.address"
+                            rows="2"
+                            required
+                            placeholder="Contoh: Jl. Kenanga No. 8, RT 02/05"
+                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                        />
+                        <p v-if="form.errors.address" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.address }}</p>
+                        <p class="mt-1 text-[11px] text-[#78716C]">Hanya untuk koordinasi panitia, tidak ditampilkan ke publik.</p>
+                    </div>
+
+                    <div>
+                        <p class="mb-1.5 text-xs font-bold text-[#1C1917]">
+                            Metode Penyerahan Takjil <span class="text-[#DC2626]">*</span>
+                        </p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition"
+                                :class="
+                                    form.delivery_method === 'diantar_donatur'
+                                        ? 'border-[#065F46] bg-[#ECFDF5] text-[#065F46]'
+                                        : 'border-[#E7E5E4] bg-white text-[#57534E] hover:bg-[#FAFAF9]'
+                                "
+                                @click="form.delivery_method = 'diantar_donatur'"
+                            >
+                                <UserCheck class="h-4 w-4 shrink-0" />
+                                Diantar Donatur
+                            </button>
+                            <button
+                                type="button"
+                                class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition"
+                                :class="
+                                    form.delivery_method === 'diambil_panitia'
+                                        ? 'border-[#D97706] bg-[#FFFBEB] text-[#B45309]'
+                                        : 'border-[#E7E5E4] bg-white text-[#57534E] hover:bg-[#FAFAF9]'
+                                "
+                                @click="form.delivery_method = 'diambil_panitia'"
+                            >
+                                <Truck class="h-4 w-4 shrink-0" />
+                                Diambil Panitia
+                            </button>
+                        </div>
+                        <p v-if="form.errors.delivery_method" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.delivery_method }}</p>
+                    </div>
+
+                    <div>
                         <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="menu_note">
-                            Catatan Menu <span class="font-normal text-[#78716C]">(opsional)</span>
+                            Catatan Menu <span class="text-[#DC2626]">*</span>
                         </label>
                         <textarea
                             id="menu_note"
                             v-model="form.menu_note"
                             rows="2"
+                            required
                             placeholder="Contoh: Kolak, kurma, dan air mineral"
                             class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46]"
                         />
+                        <p v-if="form.errors.menu_note" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.menu_note }}</p>
+                        <p class="mt-1 text-[11px] text-[#78716C]">
+                            Catatan menu bersifat internal dan <strong>hanya ditampilkan ke panitia/pengurus</strong>.
+                        </p>
                     </div>
 
                     <p class="text-[11px] text-[#78716C]">
-                        Pendaftaran akan berstatus <strong>Menunggu</strong> hingga dikonfirmasi panitia Remas Ar-Ridlo.
+                        Pendaftaran akan berstatus <strong>Menunggu</strong> hingga dikonfirmasi panitia {{ orgProfile.mosque_name ? `Remas ${orgProfile.mosque_name}` : 'Remas Ar-Ridlo' }}.
                     </p>
 
                     <div class="flex gap-2 pt-1">

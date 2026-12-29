@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Head, router } from '@inertiajs/vue3';
-import { Save, Settings } from 'lucide-vue-next';
-import { computed, reactive, ref } from 'vue';
+import { Head, router, useForm } from '@inertiajs/vue3';
+import { ImagePlus, QrCode, Save, Settings, Trash2, Upload, X, ZoomIn } from 'lucide-vue-next';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import LogoSettingsCard from '@/components/remas/LogoSettingsCard.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
 import { formatDateTime } from '@/lib/format';
@@ -17,6 +17,7 @@ interface AppSettingItem {
 
 const props = defineProps<{
     settings: AppSettingItem[];
+    qrisImageUrl?: string | null;
 }>();
 
 const orgProfileSettingId = computed(
@@ -28,6 +29,7 @@ const keyTitles: Record<string, string> = {
     letter_format: 'Format Penomoran Surat',
     public_board: 'Papan Rekap Zakat Live',
     self_service: 'Layanan Mandiri Warga',
+    payment_qris: 'QRIS Statis & Rekening Cadangan',
 };
 
 const drafts = reactive<Record<number, any>>({});
@@ -35,18 +37,48 @@ const rawJsonDrafts = reactive<Record<number, string>>({});
 const savingId = ref<number | null>(null);
 const localErrors = reactive<Record<number, string>>({});
 
-props.settings.forEach((s) => {
-    drafts[s.id] = JSON.parse(JSON.stringify(s.value ?? {}));
-    if (!keyTitles[s.key]) {
-        rawJsonDrafts[s.id] = JSON.stringify(s.value ?? {}, null, 2);
-    }
-});
+const hydrateDrafts = (items: AppSettingItem[]) => {
+    items.forEach((s) => {
+        const cloned = JSON.parse(JSON.stringify(s.value ?? {}));
+
+        if (s.key === 'public_board') {
+            cloned.enabled = Boolean(cloned.enabled ?? true);
+            cloned.show_muzakki_list = Boolean(cloned.show_muzakki_list ?? true);
+            cloned.cache_ttl_seconds = Number(cloned.cache_ttl_seconds ?? 20);
+        } else if (s.key === 'self_service') {
+            cloned.zakat_enabled = Boolean(cloned.zakat_enabled ?? true);
+            cloned.takjil_enabled = Boolean(cloned.takjil_enabled ?? true);
+            cloned.zakat_rice_enabled = Boolean(cloned.zakat_rice_enabled ?? true);
+        } else if (s.key === 'payment_qris') {
+            cloned.qris_label = cloned.qris_label ?? '';
+            cloned.bank_account_info = cloned.bank_account_info ?? '';
+        }
+
+        drafts[s.id] = cloned;
+        if (!keyTitles[s.key]) {
+            rawJsonDrafts[s.id] = JSON.stringify(s.value ?? {}, null, 2);
+        }
+    });
+};
+
+hydrateDrafts(props.settings);
+
+watch(
+    () => props.settings,
+    (items) => hydrateDrafts(items),
+    { deep: true },
+);
 
 const saveSetting = (setting: AppSettingItem) => {
     localErrors[setting.id] = '';
-    let payloadValue = drafts[setting.id];
+    let payloadValue = JSON.parse(JSON.stringify(drafts[setting.id]));
 
-    if (!keyTitles[setting.key]) {
+    if (setting.key === 'payment_qris') {
+        payloadValue = {
+            qris_label: String(payloadValue.qris_label ?? '').trim() || null,
+            bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
+        };
+    } else if (!keyTitles[setting.key]) {
         try {
             payloadValue = JSON.parse(rawJsonDrafts[setting.id]);
         } catch {
@@ -71,6 +103,61 @@ const saveSetting = (setting: AppSettingItem) => {
         },
     );
 };
+
+// --- QRIS Upload / Delete ---
+const qrisInputRef = ref<HTMLInputElement | null>(null);
+const qrisPreviewUrl = ref<string | null>(null);
+const qrisZoomOpen = ref(false);
+const qrisForm = useForm<{ qris: File | null }>({ qris: null });
+
+const clearQrisPreview = () => {
+    if (qrisPreviewUrl.value) {
+        URL.revokeObjectURL(qrisPreviewUrl.value);
+        qrisPreviewUrl.value = null;
+    }
+    qrisForm.reset('qris');
+    if (qrisInputRef.value) qrisInputRef.value.value = '';
+};
+
+const onQrisFileChange = (event: Event) => {
+    const target = event.target as HTMLInputElement;
+    const file = target.files?.[0] ?? null;
+
+    if (qrisPreviewUrl.value) {
+        URL.revokeObjectURL(qrisPreviewUrl.value);
+        qrisPreviewUrl.value = null;
+    }
+
+    qrisForm.clearErrors();
+    qrisForm.qris = file;
+
+    if (file) {
+        qrisPreviewUrl.value = URL.createObjectURL(file);
+    }
+};
+
+const uploadQris = (settingId: number) => {
+    if (!qrisForm.qris) return;
+    qrisForm.post(`/admin/pengaturan/${settingId}/qris`, {
+        forceFormData: true,
+        preserveScroll: true,
+        onSuccess: () => clearQrisPreview(),
+    });
+};
+
+const deleteQris = (settingId: number) => {
+    if (!window.confirm('Hapus foto QRIS saat ini?')) return;
+    router.delete(`/admin/pengaturan/${settingId}/qris`, {
+        preserveScroll: true,
+        onSuccess: () => clearQrisPreview(),
+    });
+};
+
+const activeQrisDisplay = computed(() => qrisPreviewUrl.value || props.qrisImageUrl || null);
+
+onBeforeUnmount(() => {
+    if (qrisPreviewUrl.value) URL.revokeObjectURL(qrisPreviewUrl.value);
+});
 </script>
 
 <template>
@@ -92,12 +179,14 @@ const saveSetting = (setting: AppSettingItem) => {
                     v-for="setting in settings"
                     :key="setting.id"
                     class="flex flex-col justify-between gap-5 rounded-2xl border border-[#E7E5E4] bg-white p-5"
+                    :class="setting.key === 'payment_qris' ? 'lg:col-span-2' : ''"
                 >
                     <div class="space-y-4">
                         <div class="flex items-start justify-between gap-3 border-b border-[#E7E5E4] pb-3">
                             <div>
                                 <div class="flex items-center gap-2">
-                                    <Settings class="h-4 w-4 text-[#065F46]" />
+                                    <QrCode v-if="setting.key === 'payment_qris'" class="h-4 w-4 text-[#065F46]" />
+                                    <Settings v-else class="h-4 w-4 text-[#065F46]" />
                                     <h3 class="text-base font-extrabold text-[#1C1917]">
                                         {{ keyTitles[setting.key] ?? setting.key }}
                                     </h3>
@@ -115,36 +204,19 @@ const saveSetting = (setting: AppSettingItem) => {
                         <div v-if="setting.key === 'org_profile'" class="space-y-3">
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Organisasi *</label>
-                                <input
-                                    v-model="drafts[setting.id].organization_name"
-                                    type="text"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
-                                />
+                                <input v-model="drafts[setting.id].organization_name" type="text" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm" />
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Masjid *</label>
-                                <input
-                                    v-model="drafts[setting.id].mosque_name"
-                                    type="text"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
-                                />
+                                <input v-model="drafts[setting.id].mosque_name" type="text" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm" />
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Alamat</label>
-                                <textarea
-                                    v-model="drafts[setting.id].address"
-                                    rows="2"
-                                    class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
-                                />
+                                <textarea v-model="drafts[setting.id].address" rows="2" class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm" />
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">No. WhatsApp Panitia</label>
-                                <input
-                                    v-model="drafts[setting.id].whatsapp_committee"
-                                    type="text"
-                                    placeholder="6281234567890"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
-                                />
+                                <input v-model="drafts[setting.id].whatsapp_committee" type="text" placeholder="6281234567890" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums" />
                             </div>
                         </div>
 
@@ -152,21 +224,14 @@ const saveSetting = (setting: AppSettingItem) => {
                         <div v-else-if="setting.key === 'letter_format'" class="space-y-3">
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Template Nomor Surat *</label>
-                                <input
-                                    v-model="drafts[setting.id].template"
-                                    type="text"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm font-semibold"
-                                />
+                                <input v-model="drafts[setting.id].template" type="text" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm font-semibold" />
                                 <p class="mt-1 text-[11px] text-[#78716C]">
                                     Placeholder: <code>{seq}</code> (wajib), <code>{type}</code>, <code>{month_roman}</code>, <code>{year}</code>
                                 </p>
                             </div>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Aturan Reset Urutan</label>
-                                <select
-                                    v-model="drafts[setting.id].reset_scope"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
-                                >
+                                <select v-model="drafts[setting.id].reset_scope" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm">
                                     <option value="year">Gabungan — reset setiap tahun</option>
                                     <option value="year_type">Terpisah — reset setiap tahun per jenis surat</option>
                                 </select>
@@ -175,63 +240,164 @@ const saveSetting = (setting: AppSettingItem) => {
 
                         <!-- public_board -->
                         <div v-else-if="setting.key === 'public_board'" class="space-y-3">
-                            <label class="flex cursor-pointer items-center justify-between rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Tampilkan Papan Live Publik</p>
                                     <p class="text-xs text-[#57534E]">Matikan jika sedang rekap internal</p>
                                 </div>
-                                <input
-                                    v-model="drafts[setting.id].enabled"
-                                    type="checkbox"
-                                    class="h-5 w-5 rounded accent-[#065F46]"
-                                />
+                                <input v-model="drafts[setting.id].enabled" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Tampilkan Tabel Daftar Muzakki</p>
+                                    <p class="text-xs text-[#57534E]">Matikan jika aturan hanya mengizinkan akumulasi total</p>
+                                </div>
+                                <input v-model="drafts[setting.id].show_muzakki_list" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Durasi Cache (detik, 5–300)</label>
-                                <input
-                                    v-model.number="drafts[setting.id].cache_ttl_seconds"
-                                    type="number"
-                                    min="5"
-                                    max="300"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
-                                />
+                                <input v-model.number="drafts[setting.id].cache_ttl_seconds" type="number" min="5" max="300" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums" />
                             </div>
                         </div>
 
                         <!-- self_service -->
                         <div v-else-if="setting.key === 'self_service'" class="space-y-3">
-                            <label class="flex cursor-pointer items-center justify-between rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Form Mandiri Zakat / Donasi</p>
                                     <p class="text-xs text-[#57534E]">Izinkan warga mengajukan dari /ajukan-zakat</p>
                                 </div>
-                                <input
-                                    v-model="drafts[setting.id].zakat_enabled"
-                                    type="checkbox"
-                                    class="h-5 w-5 rounded accent-[#065F46]"
-                                />
+                                <input v-model="drafts[setting.id].zakat_enabled" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>
-                            <label class="flex cursor-pointer items-center justify-between rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#B45309]">Izinkan Pengajuan Zakat Beras Mandiri</p>
+                                    <p class="text-xs text-[#57534E]">Matikan sementara jika serah terima beras khusus langsung di meja panitia</p>
+                                </div>
+                                <input v-model="drafts[setting.id].zakat_rice_enabled" type="checkbox" class="h-5 w-5 rounded accent-[#D97706]" />
+                            </label>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Form Mandiri Donatur Takjil</p>
                                     <p class="text-xs text-[#57534E]">Izinkan warga mendaftar dari /jadwal-takjil</p>
                                 </div>
-                                <input
-                                    v-model="drafts[setting.id].takjil_enabled"
-                                    type="checkbox"
-                                    class="h-5 w-5 rounded accent-[#065F46]"
-                                />
+                                <input v-model="drafts[setting.id].takjil_enabled" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>
+                        </div>
+
+                        <!-- payment_qris -->
+                        <div v-else-if="setting.key === 'payment_qris'" class="grid gap-5 md:grid-cols-2">
+                            <!-- Upload Foto QRIS Statis -->
+                            <div class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div>
+                                        <p class="text-sm font-bold text-[#1C1917]">Foto QRIS Statis</p>
+                                        <p class="text-[11px] text-[#57534E]">PNG, JPG, atau WebP • Maks 2 MB (tanpa SVG). Tampil di atas rincian form /ajukan-zakat.</p>
+                                    </div>
+                                </div>
+
+                                <div v-if="activeQrisDisplay" class="relative mx-auto w-fit overflow-hidden rounded-xl border border-[#E7E5E4] bg-white p-2">
+                                    <img :src="activeQrisDisplay" alt="QRIS Masjid / Remas" class="h-48 w-48 object-contain" />
+                                    <button
+                                        type="button"
+                                        class="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-lg bg-[#1C1917]/80 px-2 py-1 text-[10px] font-bold text-white"
+                                        @click="qrisZoomOpen = true"
+                                    >
+                                        <ZoomIn class="h-3 w-3" /> Perbesar
+                                    </button>
+                                </div>
+                                <div v-else class="flex h-36 flex-col items-center justify-center rounded-xl border border-dashed border-[#E7E5E4] bg-white text-center">
+                                    <QrCode class="mb-1.5 h-8 w-8 text-[#78716C]" />
+                                    <p class="text-xs font-semibold text-[#57534E]">Belum ada foto QRIS yang diunggah</p>
+                                </div>
+
+                                <p v-if="qrisPreviewUrl" class="text-[11px] font-semibold text-[#065F46]">
+                                    Pratinjau gambar baru — klik "Simpan QRIS" untuk menerapkan.
+                                </p>
+
+                                <input
+                                    ref="qrisInputRef"
+                                    type="file"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    class="hidden"
+                                    @change="onQrisFileChange"
+                                />
+
+                                <div class="flex flex-wrap gap-2">
+                                    <button
+                                        type="button"
+                                        class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#1C1917]"
+                                        @click="qrisInputRef?.click()"
+                                    >
+                                        <ImagePlus class="h-3.5 w-3.5" />
+                                        {{ qrisImageUrl || qrisPreviewUrl ? 'Ganti Foto QRIS' : 'Pilih Foto QRIS' }}
+                                    </button>
+
+                                    <button
+                                        v-if="qrisForm.qris"
+                                        type="button"
+                                        :disabled="qrisForm.processing"
+                                        class="btn-emerald inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-bold disabled:opacity-60"
+                                        @click="uploadQris(setting.id)"
+                                    >
+                                        <Upload class="h-3.5 w-3.5" />
+                                        {{ qrisForm.processing ? 'Mengunggah...' : 'Simpan QRIS' }}
+                                    </button>
+
+                                    <button
+                                        v-if="qrisForm.qris"
+                                        type="button"
+                                        class="inline-flex min-h-9 items-center rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#57534E]"
+                                        @click="clearQrisPreview"
+                                    >
+                                        Batal
+                                    </button>
+
+                                    <button
+                                        v-if="qrisImageUrl && !qrisForm.qris"
+                                        type="button"
+                                        class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 text-xs font-bold text-[#B91C1C]"
+                                        @click="deleteQris(setting.id)"
+                                    >
+                                        <Trash2 class="h-3.5 w-3.5" /> Hapus Foto
+                                    </button>
+                                </div>
+
+                                <p v-if="qrisForm.errors.qris" class="text-xs font-medium text-[#B91C1C]">
+                                    {{ qrisForm.errors.qris }}
+                                </p>
+                            </div>
+
+                            <!-- Label & Info Rekening Cadangan -->
+                            <div class="space-y-3">
+                                <div>
+                                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Label / Nama Merchant QRIS (opsional)</label>
+                                    <input
+                                        v-model="drafts[setting.id].qris_label"
+                                        type="text"
+                                        placeholder="Contoh: QRIS Infaq & Zakat Masjid Ar-Ridlo"
+                                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                    />
+                                </div>
+                                <div>
+                                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Info Rekening Cadangan (opsional)</label>
+                                    <textarea
+                                        v-model="drafts[setting.id].bank_account_info"
+                                        rows="5"
+                                        placeholder="Contoh: BSI 7123456789 a.n. Takmir Masjid Ar-Ridlo"
+                                        class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                                    />
+                                    <p class="mt-1 text-[11px] text-[#78716C]">
+                                        Teks di atas disimpan menggunakan tombol <strong>Simpan</strong> di kanan bawah kartu ini.
+                                    </p>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Fallback JSON -->
                         <div v-else>
                             <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nilai JSON</label>
-                            <textarea
-                                v-model="rawJsonDrafts[setting.id]"
-                                rows="5"
-                                class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 font-mono text-xs"
-                            />
+                            <textarea v-model="rawJsonDrafts[setting.id]" rows="5" class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 font-mono text-xs" />
                         </div>
 
                         <p v-if="localErrors[setting.id]" class="text-xs font-medium text-[#B91C1C]">
@@ -255,6 +421,18 @@ const saveSetting = (setting: AppSettingItem) => {
                         </button>
                     </div>
                 </section>
+            </div>
+        </div>
+
+        <!-- Zoom Modal QRIS -->
+        <div v-if="qrisZoomOpen && activeQrisDisplay" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-black/75" @click="qrisZoomOpen = false" />
+            <div class="relative z-10 w-full max-w-md rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-xl">
+                <div class="mb-3 flex items-center justify-between">
+                    <p class="text-sm font-extrabold text-[#1C1917]">Pratinjau QRIS</p>
+                    <button type="button" class="rounded-lg p-1 text-[#57534E]" @click="qrisZoomOpen = false"><X class="h-5 w-5" /></button>
+                </div>
+                <img :src="activeQrisDisplay" alt="QRIS" class="w-full rounded-xl bg-white object-contain" />
             </div>
         </div>
     </StaffLayout>

@@ -15,10 +15,12 @@ use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ZakatTransactionController extends Controller
 {
@@ -66,7 +68,13 @@ class ZakatTransactionController extends Controller
         $transactions = $query
             ->orderByDesc('created_at')
             ->paginate(15)
-            ->withQueryString();
+            ->withQueryString()
+            ->through(fn (ZakatTransaction $tx): array => array_merge($tx->toArray(), [
+                'has_payment_proof' => $tx->hasPaymentProof(),
+                'payment_proof_url' => $tx->hasPaymentProof()
+                    ? route('zakat.payment-proof', $tx)
+                    : null,
+            ]));
 
         $pendingCount = ZakatTransaction::query()
             ->when($selectedPeriodId, fn ($q) => $q->where('period_id', $selectedPeriodId))
@@ -109,7 +117,8 @@ class ZakatTransactionController extends Controller
             $transaction = $this->zakatService->createWalkIn(
                 $validated,
                 $validated['items'],
-                $request->user()
+                $request->user(),
+                $request->file('payment_proof')
             );
         } catch (InvalidArgumentException|DomainException $e) {
             return back()->withErrors(['form' => $e->getMessage()])->withInput();
@@ -136,13 +145,41 @@ class ZakatTransactionController extends Controller
             : null;
 
         return Inertia::render('Zakat/Show', [
-            'transaction' => $zakatTransaction,
+            'transaction' => array_merge($zakatTransaction->toArray(), [
+                'has_payment_proof' => $zakatTransaction->hasPaymentProof(),
+                'payment_proof_url' => $zakatTransaction->hasPaymentProof()
+                    ? route('zakat.payment-proof', $zakatTransaction)
+                    : null,
+            ]),
             'receiptUrl' => $receiptUrl,
             'waShareUrl' => $receiptUrl ? $this->buildWhatsAppShareUrl($zakatTransaction, $receiptUrl) : null,
             'canUpdate' => Gate::allows('update', $zakatTransaction),
             'canVerify' => Gate::allows('verify', $zakatTransaction),
             'canReject' => Gate::allows('reject', $zakatTransaction),
             'canDelete' => Gate::allows('delete', $zakatTransaction),
+        ]);
+    }
+
+    public function paymentProof(ZakatTransaction $zakatTransaction): StreamedResponse
+    {
+        Gate::authorize('view', $zakatTransaction);
+
+        $path = $zakatTransaction->payment_proof_path;
+
+        if (
+            ! is_string($path)
+            || $path === ''
+            || ! str_starts_with($path, 'payment-proofs/')
+            || str_contains($path, '..')
+            || ! Storage::disk('local')->exists($path)
+        ) {
+            abort(404);
+        }
+
+        return Storage::disk('local')->response($path, null, [
+            'Content-Disposition' => 'inline',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=300',
         ]);
     }
 

@@ -29,11 +29,31 @@ class AppSettingController extends Controller
     {
         Gate::authorize('viewAny', AppSetting::class);
 
+        AppSetting::query()->firstOrCreate(
+            ['key' => 'payment_qris'],
+            [
+                'value' => [
+                    'qris_image_path' => null,
+                    'qris_label' => null,
+                    'bank_account_info' => null,
+                ],
+                'description' => 'Foto QRIS statis dan informasi rekening cadangan untuk zakat/donasi mandiri.',
+            ]
+        );
+
+        $settings = AppSetting::query()
+            ->with('updater:id,name')
+            ->orderBy('key')
+            ->get();
+
+        $qrisSetting = $settings->firstWhere('key', 'payment_qris');
+        $qrisPath = data_get($qrisSetting?->value, 'qris_image_path');
+
         return Inertia::render('Admin/AppSettings', [
-            'settings' => AppSetting::query()
-                ->with('updater:id,name')
-                ->orderBy('key')
-                ->get(),
+            'settings' => $settings,
+            'qrisImageUrl' => (is_string($qrisPath) && $qrisPath !== '' && Storage::disk('public')->exists($qrisPath))
+                ? Storage::disk('public')->url($qrisPath)
+                : null,
         ]);
     }
 
@@ -58,11 +78,18 @@ class AppSettingController extends Controller
                 'value' => ['required', 'array'],
                 'value.enabled' => ['required', 'boolean'],
                 'value.cache_ttl_seconds' => ['required', 'integer', 'between:5,300'],
+                'value.show_muzakki_list' => ['sometimes', 'boolean'],
             ],
             'self_service' => [
                 'value' => ['required', 'array'],
                 'value.zakat_enabled' => ['required', 'boolean'],
                 'value.takjil_enabled' => ['required', 'boolean'],
+                'value.zakat_rice_enabled' => ['sometimes', 'boolean'],
+            ],
+            'payment_qris' => [
+                'value' => ['required', 'array'],
+                'value.qris_label' => ['nullable', 'string', 'max:120'],
+                'value.bank_account_info' => ['nullable', 'string', 'max:500'],
             ],
             default => [
                 'value' => ['required', 'array'],
@@ -73,12 +100,22 @@ class AppSettingController extends Controller
             'value.template.regex' => 'Template nomor surat wajib menyertakan penanda {seq}.',
         ]);
 
+        $current = is_array($appSetting->value) ? $appSetting->value : [];
         $newValue = $validated['value'];
 
         if ($appSetting->key === 'org_profile') {
-            $current = is_array($appSetting->value) ? $appSetting->value : [];
             $newValue['logo_path'] = $current['logo_path'] ?? null;
             $newValue['mosque_logo_path'] = $current['mosque_logo_path'] ?? null;
+        } elseif ($appSetting->key === 'public_board') {
+            $newValue['show_muzakki_list'] = array_key_exists('show_muzakki_list', $newValue)
+                ? (bool) $newValue['show_muzakki_list']
+                : (bool) ($current['show_muzakki_list'] ?? true);
+        } elseif ($appSetting->key === 'self_service') {
+            $newValue['zakat_rice_enabled'] = array_key_exists('zakat_rice_enabled', $newValue)
+                ? (bool) $newValue['zakat_rice_enabled']
+                : (bool) ($current['zakat_rice_enabled'] ?? true);
+        } elseif ($appSetting->key === 'payment_qris') {
+            $newValue['qris_image_path'] = $current['qris_image_path'] ?? null;
         }
 
         DB::transaction(function () use ($appSetting, $newValue, $request): void {
@@ -208,5 +245,92 @@ class AppSettingController extends Controller
         $label = $slot === 'mosque' ? 'Logo masjid' : 'Logo Remas';
 
         return back()->with('success', "{$label} dikembalikan ke tampilan default.");
+    }
+
+    public function uploadQris(Request $request, AppSetting $appSetting): RedirectResponse
+    {
+        Gate::authorize('update', $appSetting);
+
+        if ($appSetting->key !== 'payment_qris') {
+            abort(404);
+        }
+
+        $request->validate([
+            'qris' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+        ], [
+            'qris.required' => 'Pilih file gambar QRIS terlebih dahulu.',
+            'qris.image' => 'File harus berupa gambar yang valid.',
+            'qris.mimes' => 'Format QRIS harus PNG, JPG, JPEG, atau WebP (SVG tidak diizinkan demi keamanan).',
+            'qris.max' => 'Ukuran maksimal foto QRIS adalah 2 MB.',
+        ]);
+
+        $oldValues = ['value' => $appSetting->value];
+        $oldPath = data_get($appSetting->value, 'qris_image_path');
+        $newPath = $request->file('qris')->store('payment-qris', 'public');
+
+        try {
+            DB::transaction(function () use ($appSetting, $newPath, $oldValues, $request): void {
+                $value = is_array($appSetting->value) ? $appSetting->value : [];
+                $value['qris_image_path'] = $newPath;
+
+                $appSetting->update([
+                    'value' => $value,
+                    'updated_by' => $request->user()->id,
+                ]);
+
+                $this->activityLog->log(
+                    'setting.qris_uploaded',
+                    $appSetting,
+                    $oldValues,
+                    ['key' => $appSetting->key, 'qris_image_path' => $newPath],
+                    $request->user()
+                );
+            });
+        } catch (Throwable $e) {
+            Storage::disk('public')->delete($newPath);
+            throw $e;
+        }
+
+        if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        return back()->with('success', 'Foto QRIS berhasil diperbarui.');
+    }
+
+    public function deleteQris(Request $request, AppSetting $appSetting): RedirectResponse
+    {
+        Gate::authorize('update', $appSetting);
+
+        if ($appSetting->key !== 'payment_qris') {
+            abort(404);
+        }
+
+        $oldValues = ['value' => $appSetting->value];
+        $oldPath = data_get($appSetting->value, 'qris_image_path');
+
+        DB::transaction(function () use ($appSetting, $oldValues, $request): void {
+            $value = is_array($appSetting->value) ? $appSetting->value : [];
+            $value['qris_image_path'] = null;
+
+            $appSetting->update([
+                'value' => $value,
+                'updated_by' => $request->user()->id,
+            ]);
+
+            $this->activityLog->log(
+                'setting.qris_deleted',
+                $appSetting,
+                $oldValues,
+                ['key' => $appSetting->key, 'qris_image_path' => null],
+                $request->user()
+            );
+        });
+
+        if (is_string($oldPath) && $oldPath !== '' && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        return back()->with('success', 'Foto QRIS berhasil dihapus.');
     }
 }

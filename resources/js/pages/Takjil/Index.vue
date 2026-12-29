@@ -1,39 +1,30 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
+    Archive,
     CalendarDays,
-    CheckCircle2,
-    Clock,
-    Edit3,
-    MessageCircle,
+    Check,
+    MapPin,
+    Pencil,
+    Phone,
     Plus,
     RotateCcw,
     Trash2,
+    Truck,
+    UserCheck,
+    UtensilsCrossed,
     X,
-    XCircle,
 } from 'lucide-vue-next';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
 import { formatDate, formatShortDate } from '@/lib/format';
 
-interface TakjilDonation {
+interface PeriodItem {
     id: number;
-    period_id: number;
-    ramadan_day: number;
-    donation_date: string | null;
-    donor_name: string;
-    phone: string | null;
-    portion_count: number | null;
-    menu_note: string | null;
-    source: string;
-    status: string;
-    reject_reason: string | null;
-    verified_at: string | null;
-    created_at: string;
-    deleted_at: string | null;
-    creator?: { id: number; name: string } | null;
-    verifier?: { id: number; name: string } | null;
+    name: string;
+    is_active: boolean;
+    start_date: string | null;
 }
 
 interface CalendarDay {
@@ -44,26 +35,43 @@ interface CalendarDay {
     pending_count: number;
 }
 
-interface Paginated<T> {
+interface TakjilDonationRow {
+    id: number;
+    period_id: number;
+    ramadan_day: number;
+    donation_date: string | null;
+    donor_name: string;
+    phone: string | null;
+    address: string | null;
+    portion_count: number | null;
+    menu_note: string | null;
+    delivery_method: 'diantar_donatur' | 'diambil_panitia' | null;
+    status: 'pending' | 'verified' | 'rejected';
+    source: 'walk_in' | 'self_service';
+    reject_reason: string | null;
+    created_at: string;
+    verified_at: string | null;
+    deleted_at: string | null;
+    creator: { id: number; name: string } | null;
+    verifier: { id: number; name: string } | null;
+}
+
+interface Paginator<T> {
     data: T[];
     current_page: number;
     last_page: number;
     total: number;
     from: number | null;
     to: number | null;
-    prev_page_url: string | null;
-    next_page_url: string | null;
+    links: { url: string | null; label: string; active: boolean }[];
 }
 
 const props = defineProps<{
-    donations: Paginated<TakjilDonation>;
-    calendar: {
-        period: { id: number; name: string };
-        days: CalendarDay[];
-    } | null;
+    donations: Paginator<TakjilDonationRow>;
+    calendar: { period: { id: number; name: string }; days: CalendarDay[] } | null;
     pendingCount: number;
-    periods: Array<{ id: number; name: string; is_active: boolean; start_date: string | null }>;
-    activePeriod: { id: number; name: string; is_active: boolean; start_date: string | null } | null;
+    periods: PeriodItem[];
+    activePeriod: PeriodItem | null;
     filters: {
         period_id: number | null;
         status: string;
@@ -76,117 +84,111 @@ const props = defineProps<{
 const page = usePage();
 const user = computed(() => (page.props.auth as Record<string, any> | undefined)?.user ?? null);
 const isAdmin = computed(() => user.value?.role === 'system_admin');
-const isOperatorOrAdmin = computed(() => user.value?.role === 'operator' || user.value?.role === 'system_admin');
+const isOperatorOrAdmin = computed(() => ['system_admin', 'operator'].includes(user.value?.role ?? ''));
 
-const filterPeriodId = ref<number | string>(props.filters.period_id ?? props.activePeriod?.id ?? '');
-const filterStatus = ref<string>(props.filters.status ?? '');
-const filterDay = ref<number | null>(props.filters.ramadan_day ?? null);
-const filterTrashed = ref<string>(props.filters.trashed ?? '');
+const filterState = ref({
+    period_id: props.filters.period_id ?? props.activePeriod?.id ?? '',
+    status: props.filters.status ?? '',
+    ramadan_day: props.filters.ramadan_day ? String(props.filters.ramadan_day) : '',
+    trashed: props.filters.trashed ?? '',
+});
 
-watch(
-    () => props.filters,
-    (next) => {
-        filterPeriodId.value = next.period_id ?? props.activePeriod?.id ?? '';
-        filterStatus.value = next.status ?? '';
-        filterDay.value = next.ramadan_day ?? null;
-        filterTrashed.value = next.trashed ?? '';
-    },
-);
+const applyFilters = (overrides: Partial<typeof filterState.value> = {}) => {
+    filterState.value = { ...filterState.value, ...overrides };
+    const query: Record<string, any> = {};
+    if (filterState.value.period_id) query.period_id = filterState.value.period_id;
+    if (filterState.value.status) query.status = filterState.value.status;
+    if (filterState.value.ramadan_day) query.ramadan_day = Number(filterState.value.ramadan_day);
+    if (isAdmin.value && filterState.value.trashed) query.trashed = filterState.value.trashed;
 
-const applyFilters = (overrides: Partial<{ period_id: number | string; status: string; ramadan_day: number | null; trashed: string }> = {}) => {
-    const nextDay = overrides.ramadan_day !== undefined ? overrides.ramadan_day : filterDay.value;
-    router.get(
-        '/takjil',
-        {
-            period_id: overrides.period_id ?? (filterPeriodId.value || undefined),
-            status: overrides.status !== undefined ? (overrides.status || undefined) : (filterStatus.value || undefined),
-            ramadan_day: nextDay || undefined,
-            trashed: isAdmin.value ? (overrides.trashed !== undefined ? (overrides.trashed || undefined) : (filterTrashed.value || undefined)) : undefined,
-        },
-        { preserveState: true, preserveScroll: true },
-    );
+    router.get('/takjil', query, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+    });
 };
 
-const toggleDayFilter = (dayNum: number) => {
-    const next = filterDay.value === dayNum ? null : dayNum;
-    filterDay.value = next;
-    applyFilters({ ramadan_day: next });
+const deliveryMethodLabel = (method: string | null) => {
+    if (method === 'diantar_donatur') return 'Diantar Donatur';
+    if (method === 'diambil_panitia') return 'Diambil Panitia';
+    return 'Belum dipilih';
 };
 
-const dayCellClass = (day: CalendarDay): string => {
-    const activeRing = filterDay.value === day.ramadan_day ? 'ring-2 ring-[#D97706] ring-offset-1' : '';
-    if (day.donor_count >= 2) {
-        return `bg-[#065F46] text-white border-[#065F46] ${activeRing}`;
-    }
-    if (day.donor_count === 1) {
-        return `bg-[#ECFDF5] text-[#065F46] border-[#A7F3D0] ${activeRing}`;
-    }
-    return `bg-white border-dashed border-[#D6D3D1] text-[#1C1917] hover:border-[#065F46]/50 ${activeRing}`;
+const paginationLabel = (label: string) => {
+    if (label.toLowerCase().includes('previous')) return '‹ Sebelumnya';
+    if (label.toLowerCase().includes('next')) return 'Berikutnya ›';
+    return label.replace(/&laquo;|&raquo;/g, '').trim();
 };
 
-const waLink = (donation: TakjilDonation): string | null => {
-    if (!donation.phone) return null;
-    let digits = donation.phone.replace(/\D+/g, '');
-    if (!digits) return null;
-    if (digits.startsWith('0')) digits = '62' + digits.slice(1);
-    else if (digits.startsWith('8')) digits = '62' + digits;
-    const text = `Assalamu'alaikum ${donation.donor_name}, terkait donasi takjil hari ke-${donation.ramadan_day} Ramadan di Masjid Ar-Ridlo.`;
-    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+const dateForDay = (day: number): string => {
+    const match = props.calendar?.days?.find((d) => d.ramadan_day === day);
+    return match?.donation_date ?? '';
 };
 
-// Create / Edit Modal
+// --- Modal Create / Edit ---
 const formModalOpen = ref(false);
 const editingId = ref<number | null>(null);
 
 const donationForm = useForm({
-    period_id: props.activePeriod?.id ?? 0,
+    period_id: props.activePeriod?.id ?? props.periods[0]?.id ?? 0,
     ramadan_day: 1,
-    donation_date: '',
+    donation_date: dateForDay(1),
     donor_name: '',
     phone: '',
+    address: '',
     portion_count: '' as number | string,
     menu_note: '',
+    delivery_method: 'diantar_donatur' as 'diantar_donatur' | 'diambil_panitia',
 });
 
-const syncDateFromDay = () => {
-    const match = props.calendar?.days.find((d) => d.ramadan_day === Number(donationForm.ramadan_day));
-    if (match?.donation_date) {
-        donationForm.donation_date = match.donation_date;
-    }
-};
+const formErrors = computed(() => donationForm.errors as Record<string, string>);
 
-const openCreateModal = () => {
+const openCreateModal = (day = 1) => {
     editingId.value = null;
     donationForm.clearErrors();
-    donationForm.reset();
-    donationForm.period_id = props.activePeriod?.id ?? 0;
-    donationForm.ramadan_day = filterDay.value ?? 1;
-    syncDateFromDay();
+    donationForm.period_id = props.activePeriod?.id ?? props.periods[0]?.id ?? 0;
+    donationForm.ramadan_day = day;
+    donationForm.donation_date = dateForDay(day);
+    donationForm.donor_name = '';
+    donationForm.phone = '';
+    donationForm.address = '';
+    donationForm.portion_count = '';
+    donationForm.menu_note = '';
+    donationForm.delivery_method = 'diantar_donatur';
     formModalOpen.value = true;
 };
 
-const openEditModal = (donation: TakjilDonation) => {
-    editingId.value = donation.id;
+const openEditModal = (row: TakjilDonationRow) => {
+    editingId.value = row.id;
     donationForm.clearErrors();
-    donationForm.period_id = donation.period_id;
-    donationForm.ramadan_day = donation.ramadan_day;
-    donationForm.donation_date = donation.donation_date ?? '';
-    donationForm.donor_name = donation.donor_name;
-    donationForm.phone = donation.phone ?? '';
-    donationForm.portion_count = donation.portion_count ?? '';
-    donationForm.menu_note = donation.menu_note ?? '';
+    donationForm.period_id = row.period_id;
+    donationForm.ramadan_day = row.ramadan_day;
+    donationForm.donation_date = row.donation_date ? row.donation_date.slice(0, 10) : dateForDay(row.ramadan_day);
+    donationForm.donor_name = row.donor_name;
+    donationForm.phone = row.phone ?? '';
+    donationForm.address = row.address ?? '';
+    donationForm.portion_count = row.portion_count ?? '';
+    donationForm.menu_note = row.menu_note ?? '';
+    donationForm.delivery_method = row.delivery_method ?? 'diantar_donatur';
     formModalOpen.value = true;
+};
+
+const onDayChange = () => {
+    const suggested = dateForDay(Number(donationForm.ramadan_day));
+    if (suggested) donationForm.donation_date = suggested;
 };
 
 const submitForm = () => {
     const request = donationForm.transform((d) => ({
-        period_id: d.period_id,
+        period_id: Number(d.period_id),
         ramadan_day: Number(d.ramadan_day),
         donation_date: d.donation_date || null,
-        donor_name: d.donor_name,
-        phone: d.phone.trim() || null,
+        donor_name: d.donor_name.trim(),
+        phone: d.phone.trim(),
+        address: d.address.trim(),
         portion_count: d.portion_count === '' ? null : Number(d.portion_count),
-        menu_note: d.menu_note.trim() || null,
+        menu_note: d.menu_note.trim(),
+        delivery_method: d.delivery_method,
     }));
 
     const options = {
@@ -203,20 +205,19 @@ const submitForm = () => {
     }
 };
 
-const formErrors = computed(() => donationForm.errors as Record<string, string>);
-
-// Verify / Reject / Soft Delete / Restore
-const verifyDonation = (donation: TakjilDonation) => {
-    router.post(`/takjil/${donation.id}/verify`, {}, { preserveScroll: true });
+// --- Verify / Reject / Archive / Restore ---
+const verifyDonation = (row: TakjilDonationRow) => {
+    if (!window.confirm(`Verifikasi donatur takjil ${row.donor_name} (Hari ke-${row.ramadan_day})?`)) return;
+    router.post(`/takjil/${row.id}/verify`, {}, { preserveScroll: true });
 };
 
-const rejectTarget = ref<TakjilDonation | null>(null);
+const rejectTarget = ref<TakjilDonationRow | null>(null);
 const rejectForm = useForm({ reject_reason: '' });
 
-const openRejectModal = (donation: TakjilDonation) => {
+const openRejectModal = (row: TakjilDonationRow) => {
+    rejectTarget.value = row;
     rejectForm.clearErrors();
     rejectForm.reject_reason = '';
-    rejectTarget.value = donation;
 };
 
 const submitReject = () => {
@@ -229,171 +230,155 @@ const submitReject = () => {
     });
 };
 
-const deleteTarget = ref<TakjilDonation | null>(null);
-const isDeleting = ref(false);
-
-const confirmDelete = () => {
-    if (!deleteTarget.value) return;
-    isDeleting.value = true;
-    router.delete(`/takjil/${deleteTarget.value.id}`, {
-        preserveScroll: true,
-        onFinish: () => {
-            isDeleting.value = false;
-            deleteTarget.value = null;
-        },
-    });
+const archiveDonation = (row: TakjilDonationRow) => {
+    if (!window.confirm(`Arsipkan donasi takjil ${row.donor_name} (Hari ke-${row.ramadan_day})?`)) return;
+    router.delete(`/takjil/${row.id}`, { preserveScroll: true });
 };
 
-const restoreDonation = (donation: TakjilDonation) => {
-    router.post(`/takjil/${donation.id}/restore`, {}, { preserveScroll: true });
+const restoreDonation = (row: TakjilDonationRow) => {
+    router.post(`/takjil/${row.id}/restore`, {}, { preserveScroll: true });
 };
 
-const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
+const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
         formModalOpen.value = false;
         rejectTarget.value = null;
-        deleteTarget.value = null;
     }
 };
 
-onMounted(() => window.addEventListener('keydown', onKeyDown));
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
+onMounted(() => window.addEventListener('keydown', handleKeyDown));
+onBeforeUnmount(() => window.removeEventListener('keydown', handleKeyDown));
 </script>
 
 <template>
-    <StaffLayout title="Kelola Takjil">
+    <StaffLayout title="Kelola Donatur Takjil">
         <Head title="Kelola Takjil — Remas Ar-Ridlo" />
 
-        <div class="space-y-6">
-            <!-- Header Controls -->
-            <div class="flex flex-col justify-between gap-4 rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:flex-row sm:items-center sm:p-5">
-                <div class="flex flex-wrap items-center gap-3">
+        <div class="space-y-5">
+            <!-- Header -->
+            <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+                <div>
+                    <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">Kelola Donatur Takjil</h2>
+                    <p class="mt-0.5 text-sm text-[#57534E]">
+                        {{ activePeriod?.name ?? 'Pilih periode Ramadan' }} • Catatan menu, alamat, No. WA, dan metode serah terima hanya tampil di panel pengurus.
+                    </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span
+                        v-if="pendingCount > 0"
+                        class="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-xs font-extrabold text-[#B45309] tabular-nums"
+                    >
+                        {{ pendingCount }} Menunggu Verifikasi
+                    </span>
+                    <button
+                        v-if="canCreate"
+                        type="button"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-bold"
+                        @click="openCreateModal(filterState.ramadan_day ? Number(filterState.ramadan_day) : 1)"
+                    >
+                        <Plus class="h-4 w-4" /> Tambah Donatur
+                    </button>
+                </div>
+            </div>
+
+            <!-- Ringkasan Slot 30 Hari -->
+            <section v-if="calendar" class="rounded-2xl border border-[#E7E5E4] bg-white p-4">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p class="inline-flex items-center gap-1.5 text-xs font-bold text-[#1C1917]">
+                        <CalendarDays class="h-4 w-4 text-[#065F46]" />
+                        Ringkasan Slot 30 Hari (klik untuk filter)
+                    </p>
+                    <button
+                        v-if="filterState.ramadan_day"
+                        type="button"
+                        class="text-xs font-bold text-[#065F46] hover:underline"
+                        @click="applyFilters({ ramadan_day: '' })"
+                    >
+                        Tampilkan semua hari
+                    </button>
+                </div>
+                <div class="grid grid-cols-6 gap-1.5 sm:grid-cols-10 lg:grid-cols-15">
+                    <button
+                        v-for="day in calendar.days"
+                        :key="day.ramadan_day"
+                        type="button"
+                        class="flex flex-col items-center rounded-lg border px-1 py-1.5 text-center transition"
+                        :class="[
+                            filterState.ramadan_day === String(day.ramadan_day)
+                                ? 'ring-2 ring-[#D97706] ring-offset-1'
+                                : '',
+                            day.donor_count >= 2
+                                ? 'border-[#065F46] bg-[#065F46] text-white'
+                                : day.donor_count === 1
+                                    ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                    : 'border-dashed border-[#E7E5E4] bg-[#FAFAF9] text-[#57534E]',
+                        ]"
+                        :title="day.donation_date ? `Hari ${day.ramadan_day} (${formatShortDate(day.donation_date)})` : `Hari ${day.ramadan_day}`"
+                        @click="applyFilters({ ramadan_day: filterState.ramadan_day === String(day.ramadan_day) ? '' : String(day.ramadan_day) })"
+                    >
+                        <span class="text-[10px] font-extrabold tabular-nums">H{{ day.ramadan_day }}</span>
+                        <span class="text-[9px] font-semibold tabular-nums">{{ day.donor_count }}</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Filters -->
+            <div class="grid gap-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                    <label class="mb-1 block text-[11px] font-bold text-[#57534E]">Periode</label>
                     <select
-                        v-model="filterPeriodId"
-                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm font-bold outline-none focus:border-[#065F46]"
-                        @change="applyFilters({ period_id: filterPeriodId, ramadan_day: null })"
+                        v-model="filterState.period_id"
+                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                        @change="applyFilters()"
                     >
                         <option v-for="p in periods" :key="p.id" :value="p.id">
                             {{ p.name }}{{ p.is_active ? ' (Aktif)' : '' }}
                         </option>
                     </select>
-
-                    <button
-                        type="button"
-                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition"
-                        :class="
-                            filterStatus === 'pending'
-                                ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
-                                : 'border-[#E7E5E4] bg-white text-[#57534E] hover:bg-[#F5F5F4]'
-                        "
-                        @click="
-                            filterStatus = filterStatus === 'pending' ? '' : 'pending';
-                            applyFilters({ status: filterStatus });
-                        "
-                    >
-                        <Clock class="h-3.5 w-3.5" />
-                        Menunggu ({{ pendingCount }})
-                    </button>
                 </div>
-
-                <button
-                    v-if="canCreate && activePeriod"
-                    type="button"
-                    class="btn-emerald inline-flex min-h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold shadow-sm"
-                    @click="openCreateModal"
-                >
-                    <Plus class="h-4 w-4" />
-                    Tambah Donatur Manual
-                </button>
-            </div>
-
-            <!-- Interactive Mini 30-Day Calendar -->
-            <section v-if="calendar" class="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-4 sm:p-5">
-                <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                        <CalendarDays class="h-4 w-4 text-[#065F46]" />
-                        <h2 class="text-sm font-bold text-[#1C1917]">Mini Kalender 30 Hari</h2>
-                        <span class="text-xs text-[#78716C]">(klik tanggal untuk memfilter)</span>
-                    </div>
-                    <button
-                        v-if="filterDay"
-                        type="button"
-                        class="inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2.5 py-0.5 text-xs font-bold text-[#B45309] ring-1 ring-[#FDE68A]"
-                        @click="toggleDayFilter(filterDay)"
-                    >
-                        Hari ke-{{ filterDay }}
-                        <X class="h-3 w-3" />
-                    </button>
-                </div>
-
-                <div class="grid grid-cols-5 gap-1.5 sm:grid-cols-6 md:grid-cols-10">
-                    <button
-                        v-for="day in calendar.days"
-                        :key="day.ramadan_day"
-                        type="button"
-                        class="flex flex-col items-start justify-between rounded-xl border p-2 text-left transition"
-                        :class="dayCellClass(day)"
-                        @click="toggleDayFilter(day.ramadan_day)"
-                    >
-                        <div class="flex w-full items-center justify-between">
-                            <span class="text-[11px] font-extrabold tabular-nums">H{{ day.ramadan_day }}</span>
-                            <span
-                                v-if="day.donor_count >= 2"
-                                class="rounded-full bg-[#F59E0B] px-1 text-[9px] font-extrabold text-white tabular-nums"
-                            >
-                                {{ day.donor_count }}x
-                            </span>
-                            <span
-                                v-else-if="day.pending_count > 0"
-                                class="h-1.5 w-1.5 rounded-full bg-[#D97706]"
-                            />
-                        </div>
-                        <span
-                            class="mt-1 text-[9px] tabular-nums"
-                            :class="day.donor_count >= 2 ? 'text-emerald-100' : 'text-[#78716C]'"
-                        >
-                            {{ day.donation_date ? formatShortDate(day.donation_date) : `D${day.ramadan_day}` }}
-                        </span>
-                    </button>
-                </div>
-            </section>
-
-            <!-- Status / Trashed Filter Bar -->
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap gap-2">
+                <div>
+                    <label class="mb-1 block text-[11px] font-bold text-[#57534E]">Status</label>
                     <select
-                        v-model="filterStatus"
-                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold outline-none focus:border-[#065F46]"
-                        @change="applyFilters({ status: filterStatus })"
+                        v-model="filterState.status"
+                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                        @change="applyFilters()"
                     >
                         <option value="">Semua Status</option>
-                        <option value="verified">Terverifikasi</option>
                         <option value="pending">Menunggu</option>
+                        <option value="verified">Terverifikasi</option>
                         <option value="rejected">Ditolak</option>
                     </select>
-
+                </div>
+                <div>
+                    <label class="mb-1 block text-[11px] font-bold text-[#57534E]">Hari Ramadan</label>
                     <select
-                        v-if="isAdmin"
-                        v-model="filterTrashed"
-                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-xs font-semibold outline-none focus:border-[#065F46]"
-                        @change="applyFilters({ trashed: filterTrashed })"
+                        v-model="filterState.ramadan_day"
+                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                        @change="applyFilters()"
                     >
-                        <option value="">Aktif Saja</option>
+                        <option value="">Semua Hari (1–30)</option>
+                        <option v-for="d in 30" :key="d" :value="String(d)">Hari ke-{{ d }}</option>
+                    </select>
+                </div>
+                <div v-if="isAdmin">
+                    <label class="mb-1 block text-[11px] font-bold text-[#57534E]">Arsip</label>
+                    <select
+                        v-model="filterState.trashed"
+                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                        @change="applyFilters()"
+                    >
+                        <option value="">Data Aktif</option>
                         <option value="with">Termasuk Arsip</option>
                         <option value="only">Hanya Arsip</option>
                     </select>
                 </div>
-
-                <p class="text-xs font-medium text-[#57534E] tabular-nums">
-                    Total {{ donations.total }} entri donatur
-                </p>
             </div>
 
-            <!-- List / Table of Donations -->
+            <!-- Table / Mobile List -->
             <div class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
-                <div v-if="donations.data.length === 0" class="px-6 py-12 text-center">
-                    <CalendarDays class="mx-auto mb-2 h-8 w-8 text-[#A8A29E]" />
-                    <p class="text-sm font-semibold text-[#57534E]">Belum ada donatur takjil pada filter ini.</p>
+                <div v-if="donations.data.length === 0" class="px-5 py-12 text-center">
+                    <UtensilsCrossed class="mx-auto mb-2 h-8 w-8 text-[#78716C]" />
+                    <p class="text-sm font-semibold text-[#57534E]">Belum ada donatur takjil sesuai filter.</p>
                 </div>
 
                 <!-- Desktop Table -->
@@ -401,101 +386,114 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
                     <table class="w-full text-left text-sm">
                         <thead class="border-b border-[#E7E5E4] bg-[#FAFAF9] text-xs font-bold text-[#57534E] uppercase">
                             <tr>
-                                <th class="px-4 py-3">Hari / Tanggal</th>
+                                <th class="px-4 py-3">Hari</th>
                                 <th class="px-4 py-3">Donatur &amp; Kontak</th>
-                                <th class="px-4 py-3">Porsi &amp; Menu</th>
+                                <th class="px-4 py-3">Menu &amp; Porsi (Privat)</th>
+                                <th class="px-4 py-3">Serah Terima</th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-4 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-[#E7E5E4]">
                             <tr
-                                v-for="donation in donations.data"
-                                :key="donation.id"
-                                :class="donation.deleted_at ? 'bg-[#FEF2F2]/40 opacity-80' : 'hover:bg-[#FAFAF9]/70'"
+                                v-for="row in donations.data"
+                                :key="row.id"
+                                :class="row.deleted_at ? 'opacity-60' : 'hover:bg-[#FAFAF9]'"
                             >
-                                <td class="px-4 py-3.5 align-top whitespace-nowrap tabular-nums">
-                                    <p class="font-extrabold text-[#065F46]">Hari ke-{{ donation.ramadan_day }}</p>
-                                    <p class="text-xs text-[#78716C]">
-                                        {{ donation.donation_date ? formatDate(donation.donation_date) : '-' }}
+                                <td class="px-4 py-3.5 align-top whitespace-nowrap">
+                                    <p class="font-extrabold text-[#065F46] tabular-nums">Hari ke-{{ row.ramadan_day }}</p>
+                                    <p v-if="row.donation_date" class="text-[11px] text-[#57534E] tabular-nums">
+                                        {{ formatDate(row.donation_date) }}
                                     </p>
+                                </td>
+                                <td class="max-w-[260px] px-4 py-3.5 align-top">
+                                    <p class="font-bold text-[#1C1917]">{{ row.donor_name }}</p>
+                                    <p v-if="row.phone" class="mt-0.5 inline-flex items-center gap-1 text-xs text-[#57534E] tabular-nums">
+                                        <Phone class="h-3 w-3 shrink-0" /> {{ row.phone }}
+                                    </p>
+                                    <p v-if="row.address" class="mt-0.5 flex items-start gap-1 text-xs leading-snug text-[#57534E]">
+                                        <MapPin class="mt-0.5 h-3 w-3 shrink-0" />
+                                        <span>{{ row.address }}</span>
+                                    </p>
+                                </td>
+                                <td class="max-w-[260px] px-4 py-3.5 align-top">
+                                    <p class="text-xs font-extrabold text-[#065F46] tabular-nums">
+                                        {{ row.portion_count ?? 0 }} porsi
+                                    </p>
+                                    <p class="mt-0.5 text-xs text-[#1C1917]">
+                                        {{ row.menu_note || '-' }}
+                                    </p>
+                                    <span class="mt-1 inline-block rounded-full bg-[#F5F5F4] px-2 py-0.5 text-[10px] font-bold text-[#57534E]">
+                                        Menu khusus pengurus
+                                    </span>
+                                </td>
+                                <td class="px-4 py-3.5 align-top whitespace-nowrap">
+                                    <span
+                                        class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold"
+                                        :class="
+                                            row.delivery_method === 'diambil_panitia'
+                                                ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+                                                : 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]'
+                                        "
+                                    >
+                                        <Truck v-if="row.delivery_method === 'diambil_panitia'" class="h-3 w-3" />
+                                        <UserCheck v-else class="h-3 w-3" />
+                                        {{ deliveryMethodLabel(row.delivery_method) }}
+                                    </span>
                                 </td>
                                 <td class="px-4 py-3.5 align-top">
-                                    <p class="font-bold text-[#1C1917]">{{ donation.donor_name }}</p>
-                                    <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#57534E]">
-                                        <span>{{ donation.source === 'manual' ? 'Manual' : 'Mandiri' }}</span>
-                                        <span v-if="donation.phone" class="tabular-nums">• {{ donation.phone }}</span>
-                                        <a
-                                            v-if="waLink(donation)"
-                                            :href="waLink(donation)!"
-                                            target="_blank"
-                                            rel="noopener"
-                                            class="inline-flex items-center gap-0.5 font-semibold text-[#065F46] hover:underline"
-                                        >
-                                            <MessageCircle class="h-3 w-3" /> WA
-                                        </a>
-                                    </div>
-                                </td>
-                                <td class="px-4 py-3.5 align-top text-xs text-[#57534E]">
-                                    <p v-if="donation.portion_count" class="font-bold text-[#1C1917] tabular-nums">
-                                        {{ donation.portion_count }} porsi
+                                    <StatusBadge :value="row.status" />
+                                    <p class="mt-1 text-[10px] font-semibold text-[#78716C]">
+                                        {{ row.source === 'self_service' ? 'Mandiri' : 'Input Panitia' }}
                                     </p>
-                                    <p>{{ donation.menu_note || 'Menu belum dicatat' }}</p>
-                                    <p v-if="donation.status === 'rejected' && donation.reject_reason" class="mt-1 font-medium text-[#B91C1C]">
-                                        Alasan: {{ donation.reject_reason }}
+                                    <p v-if="row.deleted_at" class="mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold text-[#B91C1C]">
+                                        <Archive class="h-3 w-3" /> Diarsipkan
                                     </p>
-                                </td>
-                                <td class="px-4 py-3.5 align-top">
-                                    <StatusBadge :value="donation.status" />
-                                    <p v-if="donation.deleted_at" class="mt-1 text-[10px] font-bold text-[#B91C1C]">Diarsipkan</p>
                                 </td>
                                 <td class="px-4 py-3.5 text-right align-top">
-                                    <div v-if="isOperatorOrAdmin" class="inline-flex items-center gap-1.5">
-                                        <template v-if="!donation.deleted_at">
+                                    <div class="flex flex-wrap justify-end gap-1.5">
+                                        <button
+                                            v-if="row.deleted_at && isAdmin"
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-xs font-bold text-[#065F46]"
+                                            @click="restoreDonation(row)"
+                                        >
+                                            <RotateCcw class="h-3.5 w-3.5" /> Pulihkan
+                                        </button>
+                                        <template v-else-if="isOperatorOrAdmin">
                                             <button
-                                                v-if="donation.status === 'pending'"
+                                                v-if="row.status === 'pending'"
                                                 type="button"
-                                                class="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-1.5 text-[#065F46] hover:bg-[#D1FAE5]"
-                                                title="Verifikasi"
-                                                @click="verifyDonation(donation)"
+                                                class="btn-emerald inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-bold"
+                                                @click="verifyDonation(row)"
                                             >
-                                                <CheckCircle2 class="h-4 w-4" />
+                                                <Check class="h-3.5 w-3.5" /> Setujui
                                             </button>
                                             <button
-                                                v-if="donation.status === 'pending'"
+                                                v-if="row.status === 'pending'"
                                                 type="button"
-                                                class="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#B91C1C] hover:bg-[#FEE2E2]"
-                                                title="Tolak"
-                                                @click="openRejectModal(donation)"
+                                                class="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-bold text-[#B91C1C]"
+                                                @click="openRejectModal(row)"
                                             >
-                                                <XCircle class="h-4 w-4" />
+                                                <X class="h-3.5 w-3.5" /> Tolak
                                             </button>
                                             <button
                                                 type="button"
-                                                class="rounded-lg border border-[#E7E5E4] bg-white p-1.5 text-[#57534E] hover:text-[#1C1917]"
+                                                class="inline-flex items-center rounded-lg border border-[#E7E5E4] bg-white p-1.5 text-[#1C1917]"
                                                 title="Edit"
-                                                @click="openEditModal(donation)"
+                                                @click="openEditModal(row)"
                                             >
-                                                <Edit3 class="h-4 w-4" />
+                                                <Pencil class="h-3.5 w-3.5" />
                                             </button>
                                             <button
                                                 type="button"
-                                                class="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#B91C1C] hover:bg-[#FEE2E2]"
+                                                class="inline-flex items-center rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-1.5 text-[#B91C1C]"
                                                 title="Arsipkan"
-                                                @click="deleteTarget = donation"
+                                                @click="archiveDonation(row)"
                                             >
-                                                <Trash2 class="h-4 w-4" />
+                                                <Trash2 class="h-3.5 w-3.5" />
                                             </button>
                                         </template>
-                                        <button
-                                            v-else-if="isAdmin"
-                                            type="button"
-                                            class="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-bold text-[#065F46]"
-                                            @click="restoreDonation(donation)"
-                                        >
-                                            <RotateCcw class="h-3.5 w-3.5" />
-                                            Pulihkan
-                                        </button>
                                     </div>
                                 </td>
                             </tr>
@@ -503,204 +501,207 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
                     </table>
                 </div>
 
-                <!-- Mobile Stacked Cards -->
+                <!-- Mobile Cards -->
                 <div v-if="donations.data.length > 0" class="divide-y divide-[#E7E5E4] md:hidden">
-                    <div v-for="donation in donations.data" :key="donation.id" class="space-y-2.5 p-4">
+                    <div v-for="row in donations.data" :key="row.id" class="space-y-2 p-4" :class="row.deleted_at ? 'opacity-60' : ''">
                         <div class="flex items-start justify-between gap-2">
                             <div>
-                                <p class="text-xs font-extrabold text-[#065F46] tabular-nums">
-                                    Hari ke-{{ donation.ramadan_day }}
-                                    <span v-if="donation.donation_date" class="font-normal text-[#78716C]">
-                                        • {{ formatShortDate(donation.donation_date) }}
-                                    </span>
-                                </p>
-                                <p class="font-bold text-[#1C1917]">{{ donation.donor_name }}</p>
+                                <p class="text-xs font-extrabold text-[#065F46] tabular-nums">Hari ke-{{ row.ramadan_day }}</p>
+                                <p class="text-sm font-extrabold text-[#1C1917]">{{ row.donor_name }}</p>
                             </div>
-                            <StatusBadge :value="donation.status" />
+                            <StatusBadge :value="row.status" />
                         </div>
-                        <p class="text-xs text-[#57534E]">
-                            <span v-if="donation.portion_count" class="font-bold text-[#1C1917] tabular-nums">{{ donation.portion_count }} porsi • </span>
-                            {{ donation.menu_note || 'Menu belum dicatat' }}
-                        </p>
+                        <p v-if="row.phone" class="text-xs text-[#57534E] tabular-nums">WA: {{ row.phone }}</p>
+                        <p v-if="row.address" class="text-xs text-[#57534E]">Alamat: {{ row.address }}</p>
+                        <div class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-2.5 text-xs">
+                            <p class="font-bold text-[#065F46] tabular-nums">{{ row.portion_count ?? 0 }} porsi • {{ deliveryMethodLabel(row.delivery_method) }}</p>
+                            <p class="mt-0.5 text-[#1C1917]"><strong>Menu (privat):</strong> {{ row.menu_note || '-' }}</p>
+                        </div>
                         <div v-if="isOperatorOrAdmin" class="flex flex-wrap gap-2 pt-1">
-                            <template v-if="!donation.deleted_at">
-                                <button
-                                    v-if="donation.status === 'pending'"
-                                    type="button"
-                                    class="btn-emerald flex-1 rounded-xl py-2 text-xs font-bold"
-                                    @click="verifyDonation(donation)"
-                                >
-                                    Verifikasi
+                            <button v-if="row.deleted_at && isAdmin" type="button" class="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-bold text-[#065F46]" @click="restoreDonation(row)">
+                                <RotateCcw class="h-3.5 w-3.5" /> Pulihkan
+                            </button>
+                            <template v-else>
+                                <button v-if="row.status === 'pending'" type="button" class="btn-emerald inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-bold" @click="verifyDonation(row)">
+                                    <Check class="h-3.5 w-3.5" /> Setujui
                                 </button>
-                                <button
-                                    v-if="donation.status === 'pending'"
-                                    type="button"
-                                    class="flex-1 rounded-xl border border-[#FECACA] bg-[#FEF2F2] py-2 text-xs font-bold text-[#B91C1C]"
-                                    @click="openRejectModal(donation)"
-                                >
-                                    Tolak
+                                <button v-if="row.status === 'pending'" type="button" class="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-bold text-[#B91C1C]" @click="openRejectModal(row)">
+                                    <X class="h-3.5 w-3.5" /> Tolak
                                 </button>
-                                <button
-                                    type="button"
-                                    class="rounded-xl border border-[#E7E5E4] px-3 py-2 text-xs font-semibold"
-                                    @click="openEditModal(donation)"
-                                >
-                                    Edit
+                                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-[#E7E5E4] bg-white px-3 py-1.5 text-xs font-semibold text-[#1C1917]" @click="openEditModal(row)">
+                                    <Pencil class="h-3.5 w-3.5" /> Edit
                                 </button>
-                                <button
-                                    type="button"
-                                    class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#B91C1C]"
-                                    @click="deleteTarget = donation"
-                                >
-                                    Arsip
+                                <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-1.5 text-xs font-semibold text-[#B91C1C]" @click="archiveDonation(row)">
+                                    <Trash2 class="h-3.5 w-3.5" /> Arsipkan
                                 </button>
                             </template>
-                            <button
-                                v-else-if="isAdmin"
-                                type="button"
-                                class="flex-1 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] py-2 text-xs font-bold text-[#065F46]"
-                                @click="restoreDonation(donation)"
-                            >
-                                Pulihkan
-                            </button>
                         </div>
                     </div>
                 </div>
-            </div>
 
-            <!-- Pagination -->
-            <div
-                v-if="donations.last_page > 1"
-                class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5E4] bg-white px-4 py-3 text-xs"
-            >
-                <p class="font-medium text-[#57534E] tabular-nums">
-                    Menampilkan {{ donations.from ?? 0 }}–{{ donations.to ?? 0 }} dari {{ donations.total }} entri
-                </p>
-                <div class="flex items-center gap-2">
-                    <Link
-                        v-if="donations.prev_page_url"
-                        :href="donations.prev_page_url"
-                        preserve-scroll
-                        class="rounded-xl border border-[#E7E5E4] px-3.5 py-2 font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
-                    >
-                        Sebelumnya
-                    </Link>
-                    <span class="px-2 font-bold text-[#065F46] tabular-nums">
-                        {{ donations.current_page }} / {{ donations.last_page }}
-                    </span>
-                    <Link
-                        v-if="donations.next_page_url"
-                        :href="donations.next_page_url"
-                        preserve-scroll
-                        class="rounded-xl border border-[#E7E5E4] px-3.5 py-2 font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
-                    >
-                        Berikutnya
-                    </Link>
+                <!-- Pagination -->
+                <div
+                    v-if="donations.last_page > 1"
+                    class="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] px-4 py-3 text-xs text-[#57534E]"
+                >
+                    <p class="tabular-nums">Menampilkan {{ donations.from ?? 0 }}–{{ donations.to ?? 0 }} dari {{ donations.total }} donatur</p>
+                    <div class="flex flex-wrap gap-1">
+                        <template v-for="(link, idx) in donations.links" :key="idx">
+                            <Link
+                                v-if="link.url"
+                                :href="link.url"
+                                preserve-scroll
+                                class="rounded-lg border px-2.5 py-1 font-semibold"
+                                :class="
+                                    link.active
+                                        ? 'border-[#065F46] bg-[#ECFDF5] text-[#065F46]'
+                                        : 'border-[#E7E5E4] bg-white text-[#57534E]'
+                                "
+                            >
+                                {{ paginationLabel(link.label) }}
+                            </Link>
+                            <span v-else class="rounded-lg border border-[#E7E5E4] px-2.5 py-1 opacity-50">
+                                {{ paginationLabel(link.label) }}
+                            </span>
+                        </template>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- Modal Tambah / Edit Donatur -->
-        <div v-if="formModalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div class="absolute inset-0 bg-black/40" @click="formModalOpen = false" />
-            <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <!-- Modal Tambah / Edit Donatur Takjil -->
+        <div v-if="formModalOpen" class="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+            <div class="absolute inset-0 bg-black/45" @click="formModalOpen = false" />
+            <div class="relative z-10 max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#E7E5E4] bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
                 <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-lg font-extrabold text-[#1C1917]">
-                        {{ editingId ? 'Edit Donatur Takjil' : 'Tambah Donatur Takjil' }}
+                    <h3 class="text-base font-extrabold text-[#1C1917]">
+                        {{ editingId ? 'Edit Donatur Takjil' : 'Tambah Donatur Takjil (Panitia)' }}
                     </h3>
-                    <button type="button" class="rounded-lg p-1 hover:bg-[#F5F5F4]" @click="formModalOpen = false">
+                    <button type="button" class="rounded-lg p-1 text-[#57534E] hover:bg-[#F5F5F4]" @click="formModalOpen = false">
                         <X class="h-5 w-5" />
                     </button>
                 </div>
 
-                <form class="space-y-4" @submit.prevent="submitForm">
-                    <div
-                        v-if="formErrors.form"
-                        class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
-                    >
+                <form class="space-y-3.5" @submit.prevent="submitForm">
+                    <div v-if="formErrors.form" class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-bold text-[#B91C1C]">
                         {{ formErrors.form }}
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div>
-                            <label class="mb-1 block text-xs font-bold">Hari Ramadan (1–30) *</label>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]">Hari Ramadan (1–30) *</label>
                             <input
-                                v-model="donationForm.ramadan_day"
+                                v-model.number="donationForm.ramadan_day"
                                 type="number"
                                 min="1"
                                 max="30"
                                 required
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3 text-sm tabular-nums outline-none focus:border-[#065F46]"
-                                @change="syncDateFromDay"
+                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
+                                @change="onDayChange"
                             />
                         </div>
                         <div>
-                            <label class="mb-1 block text-xs font-bold">Tanggal (opsional)</label>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]">Tanggal Masehi</label>
                             <input
                                 v-model="donationForm.donation_date"
                                 type="date"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3 text-sm outline-none focus:border-[#065F46]"
+                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
                             />
                         </div>
                     </div>
 
                     <div>
-                        <label class="mb-1 block text-xs font-bold">Nama Donatur / Keluarga *</label>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]">Nama Donatur / Keluarga *</label>
                         <input
                             v-model="donationForm.donor_name"
                             type="text"
                             required
-                            class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm outline-none focus:border-[#065F46]"
+                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
                         />
-                        <p v-if="donationForm.errors.donor_name" class="mt-1 text-xs text-[#DC2626]">
-                            {{ donationForm.errors.donor_name }}
-                        </p>
+                        <p v-if="formErrors.donor_name" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.donor_name }}</p>
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div>
-                            <label class="mb-1 block text-xs font-bold">No. WhatsApp</label>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]">No. WhatsApp *</label>
                             <input
                                 v-model="donationForm.phone"
                                 type="tel"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                                required
+                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
                             />
+                            <p v-if="formErrors.phone" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.phone }}</p>
                         </div>
                         <div>
-                            <label class="mb-1 block text-xs font-bold">Jumlah Porsi</label>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]">Perkiraan Porsi *</label>
                             <input
                                 v-model="donationForm.portion_count"
                                 type="number"
                                 min="1"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                                required
+                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
                             />
+                            <p v-if="formErrors.portion_count" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.portion_count }}</p>
                         </div>
                     </div>
 
                     <div>
-                        <label class="mb-1 block text-xs font-bold">Catatan Menu</label>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]">Alamat Lengkap *</label>
+                        <textarea
+                            v-model="donationForm.address"
+                            rows="2"
+                            required
+                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                        />
+                        <p v-if="formErrors.address" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.address }}</p>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]">
+                            Catatan Menu * <span class="font-normal text-[#78716C]">(khusus pengurus, tidak tampil di publik)</span>
+                        </label>
                         <textarea
                             v-model="donationForm.menu_note"
                             rows="2"
-                            placeholder="Contoh: Nasi kotak / kolak & kurma"
-                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2 text-sm outline-none focus:border-[#065F46]"
+                            required
+                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
                         />
+                        <p v-if="formErrors.menu_note" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.menu_note }}</p>
                     </div>
 
-                    <div class="flex gap-2">
-                        <button
-                            type="button"
-                            class="min-h-11 flex-1 rounded-xl border border-[#E7E5E4] text-sm font-semibold text-[#57534E]"
-                            @click="formModalOpen = false"
-                        >
-                            Batal
-                        </button>
-                        <button
-                            type="submit"
-                            class="btn-emerald min-h-11 flex-1 rounded-xl text-sm font-bold disabled:opacity-60"
-                            :disabled="donationForm.processing"
-                        >
-                            {{ donationForm.processing ? 'Menyimpan...' : 'Simpan' }}
+                    <div>
+                        <label class="mb-1.5 block text-xs font-bold text-[#1C1917]">Metode Pengantaran / Pengambilan *</label>
+                        <div class="grid grid-cols-2 gap-2">
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-xs font-bold"
+                                :class="
+                                    donationForm.delivery_method === 'diantar_donatur'
+                                        ? 'border-[#065F46] bg-[#ECFDF5] text-[#065F46]'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9] text-[#57534E]'
+                                "
+                            >
+                                <input v-model="donationForm.delivery_method" type="radio" value="diantar_donatur" class="accent-[#065F46]" />
+                                Diantar Donatur
+                            </label>
+                            <label
+                                class="flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-xs font-bold"
+                                :class="
+                                    donationForm.delivery_method === 'diambil_panitia'
+                                        ? 'border-[#D97706] bg-[#FFFBEB] text-[#B45309]'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9] text-[#57534E]'
+                                "
+                            >
+                                <input v-model="donationForm.delivery_method" type="radio" value="diambil_panitia" class="accent-[#D97706]" />
+                                Diambil Panitia
+                            </label>
+                        </div>
+                        <p v-if="formErrors.delivery_method" class="mt-1 text-xs text-[#B91C1C]">{{ formErrors.delivery_method }}</p>
+                    </div>
+
+                    <div class="flex gap-2 pt-2">
+                        <button type="button" class="min-h-10 flex-1 rounded-xl border border-[#E7E5E4] text-xs font-bold text-[#57534E]" @click="formModalOpen = false">Batal</button>
+                        <button type="submit" :disabled="donationForm.processing" class="btn-emerald min-h-10 flex-1 rounded-xl text-xs font-bold disabled:opacity-60">
+                            {{ donationForm.processing ? 'Menyimpan...' : editingId ? 'Simpan Perubahan' : 'Simpan Donatur' }}
                         </button>
                     </div>
                 </form>
@@ -709,73 +710,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
         <!-- Modal Tolak -->
         <div v-if="rejectTarget" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div class="absolute inset-0 bg-black/40" @click="rejectTarget = null" />
-            <div class="relative z-10 w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-                <div class="mb-4 flex items-center justify-between">
-                    <h3 class="text-lg font-extrabold text-[#1C1917]">Tolak Donatur Takjil</h3>
-                    <button type="button" class="rounded-lg p-1 hover:bg-[#F5F5F4]" @click="rejectTarget = null">
-                        <X class="h-5 w-5" />
-                    </button>
+            <div class="absolute inset-0 bg-black/45" @click="rejectTarget = null" />
+            <div class="relative z-10 w-full max-w-md rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xl">
+                <div class="mb-3 flex items-center justify-between">
+                    <h3 class="text-base font-extrabold text-[#B91C1C]">Tolak Pendaftaran Takjil</h3>
+                    <button type="button" class="rounded-lg p-1 text-[#57534E]" @click="rejectTarget = null"><X class="h-5 w-5" /></button>
                 </div>
                 <form class="space-y-4" @submit.prevent="submitReject">
                     <div>
-                        <label class="mb-1 block text-xs font-bold">Alasan Penolakan *</label>
-                        <textarea
-                            v-model="rejectForm.reject_reason"
-                            rows="3"
-                            required
-                            minlength="3"
-                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2 text-sm outline-none focus:border-[#B91C1C]"
-                        />
-                        <p v-if="rejectForm.errors.reject_reason" class="mt-1 text-xs text-[#DC2626]">
-                            {{ rejectForm.errors.reject_reason }}
-                        </p>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]">Alasan Penolakan *</label>
+                        <textarea v-model="rejectForm.reject_reason" rows="3" required class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm" />
+                        <p v-if="rejectForm.errors.reject_reason" class="mt-1 text-xs text-[#B91C1C]">{{ rejectForm.errors.reject_reason }}</p>
                     </div>
                     <div class="flex gap-2">
-                        <button
-                            type="button"
-                            class="min-h-11 flex-1 rounded-xl border border-[#E7E5E4] text-sm font-semibold text-[#57534E]"
-                            @click="rejectTarget = null"
-                        >
-                            Batal
-                        </button>
-                        <button
-                            type="submit"
-                            class="min-h-11 flex-1 rounded-xl bg-[#DC2626] text-sm font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60"
-                            :disabled="rejectForm.processing"
-                        >
+                        <button type="button" class="min-h-10 flex-1 rounded-xl border border-[#E7E5E4] text-xs font-bold text-[#57534E]" @click="rejectTarget = null">Batal</button>
+                        <button type="submit" :disabled="rejectForm.processing" class="min-h-10 flex-1 rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-xs font-bold text-[#B91C1C]">
                             Tolak
                         </button>
                     </div>
                 </form>
-            </div>
-        </div>
-
-        <!-- Modal Konfirmasi Arsipkan -->
-        <div v-if="deleteTarget" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <div class="absolute inset-0 bg-black/40" @click="deleteTarget = null" />
-            <div class="relative z-10 w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl">
-                <h3 class="text-lg font-extrabold text-[#1C1917]">Arsipkan Entri Takjil?</h3>
-                <p class="mt-2 text-sm text-[#57534E]">
-                    Donasi atas nama <strong>{{ deleteTarget.donor_name }}</strong> (Hari ke-{{ deleteTarget.ramadan_day }}) akan diarsipkan.
-                </p>
-                <div class="mt-5 flex gap-2">
-                    <button
-                        type="button"
-                        class="min-h-11 flex-1 rounded-xl border border-[#E7E5E4] text-sm font-semibold text-[#57534E]"
-                        @click="deleteTarget = null"
-                    >
-                        Batal
-                    </button>
-                    <button
-                        type="button"
-                        class="min-h-11 flex-1 rounded-xl bg-[#DC2626] text-sm font-bold text-white hover:bg-[#B91C1C] disabled:opacity-60"
-                        :disabled="isDeleting"
-                        @click="confirmDelete"
-                    >
-                        Ya, Arsipkan
-                    </button>
-                </div>
             </div>
         </div>
     </StaffLayout>

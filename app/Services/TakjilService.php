@@ -15,6 +15,8 @@ use InvalidArgumentException;
 
 class TakjilService
 {
+    private const DELIVERY_METHODS = ['diantar_donatur', 'diambil_panitia'];
+
     public function __construct(
         private readonly ActivityLogService $activityLog
     ) {}
@@ -22,8 +24,10 @@ class TakjilService
     public function createManual(array $data, User $actor): TakjilDonation
     {
         $day = $this->validateRamadanDay((int) $data['ramadan_day']);
+        $portionCount = $this->requirePositiveInt($data['portion_count'] ?? null, 'Jumlah porsi');
+        $deliveryMethod = $this->validateDeliveryMethod($data['delivery_method'] ?? null);
 
-        $donation = DB::transaction(function () use ($data, $day, $actor): TakjilDonation {
+        $donation = DB::transaction(function () use ($data, $day, $portionCount, $deliveryMethod, $actor): TakjilDonation {
             $period = Period::query()->findOrFail($data['period_id']);
 
             $donation = TakjilDonation::create([
@@ -31,9 +35,11 @@ class TakjilService
                 'ramadan_day' => $day,
                 'donation_date' => $data['donation_date'] ?? null,
                 'donor_name' => trim((string) $data['donor_name']),
-                'phone' => $this->nullableTrim($data['phone'] ?? null),
-                'portion_count' => $this->nullablePositiveInt($data['portion_count'] ?? null, 'Jumlah porsi'),
-                'menu_note' => $this->nullableTrim($data['menu_note'] ?? null),
+                'phone' => trim((string) $data['phone']),
+                'address' => trim((string) $data['address']),
+                'portion_count' => $portionCount,
+                'menu_note' => trim((string) $data['menu_note']),
+                'delivery_method' => $deliveryMethod,
                 'status' => VerificationStatus::Verified,
                 'source' => SubmissionSource::WalkIn,
                 'reject_reason' => null,
@@ -49,6 +55,7 @@ class TakjilService
                 [
                     'ramadan_day' => $donation->ramadan_day,
                     'donor_name' => $donation->donor_name,
+                    'delivery_method' => $donation->delivery_method,
                     'status' => $donation->status->value,
                 ],
                 $actor
@@ -75,8 +82,10 @@ class TakjilService
         }
 
         $day = $this->validateRamadanDay((int) $data['ramadan_day']);
+        $portionCount = $this->requirePositiveInt($data['portion_count'] ?? null, 'Jumlah porsi');
+        $deliveryMethod = $this->validateDeliveryMethod($data['delivery_method'] ?? null);
 
-        $donation = DB::transaction(function () use ($data, $day): TakjilDonation {
+        $donation = DB::transaction(function () use ($data, $day, $portionCount, $deliveryMethod): TakjilDonation {
             $period = Period::query()
                 ->whereKey($data['period_id'])
                 ->where('is_active', true)
@@ -87,9 +96,11 @@ class TakjilService
                 'ramadan_day' => $day,
                 'donation_date' => $data['donation_date'] ?? null,
                 'donor_name' => trim((string) $data['donor_name']),
-                'phone' => $this->nullableTrim($data['phone'] ?? null),
-                'portion_count' => $this->nullablePositiveInt($data['portion_count'] ?? null, 'Jumlah porsi'),
-                'menu_note' => $this->nullableTrim($data['menu_note'] ?? null),
+                'phone' => trim((string) $data['phone']),
+                'address' => trim((string) $data['address']),
+                'portion_count' => $portionCount,
+                'menu_note' => trim((string) $data['menu_note']),
+                'delivery_method' => $deliveryMethod,
                 'status' => VerificationStatus::Pending,
                 'source' => SubmissionSource::SelfService,
                 'reject_reason' => null,
@@ -104,6 +115,7 @@ class TakjilService
                 null,
                 [
                     'ramadan_day' => $donation->ramadan_day,
+                    'delivery_method' => $donation->delivery_method,
                     'status' => $donation->status->value,
                     'source' => $donation->source->value,
                 ],
@@ -215,8 +227,10 @@ class TakjilService
                 'ramadan_day' => $locked->ramadan_day,
                 'donor_name' => $locked->donor_name,
                 'phone' => $locked->phone,
+                'address' => $locked->address,
                 'portion_count' => $locked->portion_count,
                 'menu_note' => $locked->menu_note,
+                'delivery_method' => $locked->delivery_method,
             ];
 
             $locked->update([
@@ -230,14 +244,20 @@ class TakjilService
                     ? trim((string) $data['donor_name'])
                     : $locked->donor_name,
                 'phone' => array_key_exists('phone', $data)
-                    ? $this->nullableTrim($data['phone'])
+                    ? trim((string) $data['phone'])
                     : $locked->phone,
+                'address' => array_key_exists('address', $data)
+                    ? trim((string) $data['address'])
+                    : $locked->address,
                 'portion_count' => array_key_exists('portion_count', $data)
-                    ? $this->nullablePositiveInt($data['portion_count'], 'Jumlah porsi')
+                    ? $this->requirePositiveInt($data['portion_count'], 'Jumlah porsi')
                     : $locked->portion_count,
                 'menu_note' => array_key_exists('menu_note', $data)
-                    ? $this->nullableTrim($data['menu_note'])
+                    ? trim((string) $data['menu_note'])
                     : $locked->menu_note,
+                'delivery_method' => array_key_exists('delivery_method', $data)
+                    ? $this->validateDeliveryMethod($data['delivery_method'])
+                    : $locked->delivery_method,
             ]);
 
             $this->activityLog->log(
@@ -248,8 +268,10 @@ class TakjilService
                     'ramadan_day' => $locked->ramadan_day,
                     'donor_name' => $locked->donor_name,
                     'phone' => $locked->phone,
+                    'address' => $locked->address,
                     'portion_count' => $locked->portion_count,
                     'menu_note' => $locked->menu_note,
+                    'delivery_method' => $locked->delivery_method,
                 ],
                 $actor
             );
@@ -302,7 +324,7 @@ class TakjilService
     }
 
     /**
-     * Kalender publik 30 hari Ramadan tanpa nomor HP dan tanpa entri rejected.
+     * Kalender publik 30 hari Ramadan tanpa phone, address, menu_note, delivery_method, dan entri rejected.
      */
     public function getPublicCalendar(Period $period): array
     {
@@ -321,7 +343,6 @@ class TakjilService
                     'donation_date',
                     'donor_name',
                     'portion_count',
-                    'menu_note',
                     'status',
                 ])
                 ->where('period_id', $period->id)
@@ -345,7 +366,6 @@ class TakjilService
                         'id' => $entry->id,
                         'donor_name' => $entry->donor_name,
                         'portion_count' => $entry->portion_count,
-                        'menu_note' => $entry->menu_note,
                         'status' => $entry->status->value,
                         'status_label' => $entry->status->label(),
                     ])->values()->all(),
@@ -382,10 +402,21 @@ class TakjilService
         return $day;
     }
 
-    private function nullablePositiveInt(mixed $value, string $label): ?int
+    private function validateDeliveryMethod(mixed $value): string
+    {
+        $method = trim((string) ($value ?? ''));
+
+        if (! in_array($method, self::DELIVERY_METHODS, true)) {
+            throw new InvalidArgumentException('Metode pengantaran/pengambilan takjil tidak valid.');
+        }
+
+        return $method;
+    }
+
+    private function requirePositiveInt(mixed $value, string $label): int
     {
         if ($value === null || $value === '') {
-            return null;
+            throw new InvalidArgumentException("{$label} wajib diisi.");
         }
 
         $parsed = (int) $value;
@@ -394,16 +425,5 @@ class TakjilService
         }
 
         return $parsed;
-    }
-
-    private function nullableTrim(mixed $value): ?string
-    {
-        if ($value === null) {
-            return null;
-        }
-
-        $trimmed = trim((string) $value);
-
-        return $trimmed === '' ? null : $trimmed;
     }
 }

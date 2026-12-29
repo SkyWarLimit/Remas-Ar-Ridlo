@@ -19,9 +19,11 @@ class StoreTakjilDonationRequest extends FormRequest
             'ramadan_day' => ['required', 'integer', 'between:1,30'],
             'donation_date' => ['nullable', 'date'],
             'donor_name' => ['required', 'string', 'max:150'],
-            'phone' => ['nullable', 'string', 'max:30'],
-            'portion_count' => ['nullable', 'integer', 'min:1', 'max:10000'],
-            'menu_note' => ['nullable', 'string', 'max:500'],
+            'phone' => ['required', 'string', 'max:30'],
+            'address' => ['required', 'string', 'max:500'],
+            'portion_count' => ['required', 'integer', 'min:1', 'max:10000'],
+            'menu_note' => ['required', 'string', 'max:500'],
+            'delivery_method' => ['required', Rule::in(['diantar_donatur', 'diambil_panitia'])],
         ];
     }
 
@@ -30,7 +32,13 @@ class StoreTakjilDonationRequest extends FormRequest
         return [
             'ramadan_day.between' => 'Hari Ramadan harus di antara 1 sampai 30.',
             'donor_name.required' => 'Nama donatur takjil wajib diisi.',
+            'phone.required' => 'No. WhatsApp / HP donatur wajib diisi.',
+            'address.required' => 'Alamat donatur wajib diisi.',
+            'portion_count.required' => 'Perkiraan jumlah porsi wajib diisi.',
             'portion_count.min' => 'Jumlah porsi harus lebih dari 0.',
+            'menu_note.required' => 'Catatan menu wajib diisi (hanya tampil untuk pengurus).',
+            'delivery_method.required' => 'Metode pengantaran/pengambilan takjil wajib dipilih.',
+            'delivery_method.in' => 'Pilihan metode serah terima tidak valid.',
         ];
     }
 }

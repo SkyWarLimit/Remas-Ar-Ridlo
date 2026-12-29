@@ -18,8 +18,10 @@ class TakjilDonation extends Model
         'donation_date',
         'donor_name',
         'phone',
+        'address',
         'portion_count',
         'menu_note',
+        'delivery_method',
         'status',
         'source',
         'reject_reason',
@@ -38,6 +40,15 @@ class TakjilDonation extends Model
             'source' => SubmissionSource::class,
             'verified_at' => 'datetime',
         ];
+    }
+
+    public function deliveryMethodLabel(): ?string
+    {
+        return match ($this->delivery_method) {
+            'diantar_donatur' => 'Diantar Donatur',
+            'diambil_panitia' => 'Diambil Panitia',
+            default => null,
+        };
     }
 
     public function period(): BelongsTo

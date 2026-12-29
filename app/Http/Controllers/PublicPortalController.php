@@ -17,8 +17,10 @@ use App\Services\ZakatService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 
 class PublicPortalController extends Controller
 {
@@ -35,7 +37,11 @@ class PublicPortalController extends Controller
 
         return Inertia::render('Public/Home', [
             'orgProfile' => $settings['org_profile'] ?? [],
-            'selfService' => $settings['self_service'] ?? ['zakat_enabled' => true, 'takjil_enabled' => true],
+            'selfService' => $settings['self_service'] ?? [
+                'zakat_enabled' => true,
+                'zakat_rice_enabled' => true,
+                'takjil_enabled' => true,
+            ],
             'period' => $activePeriod ? [
                 'id' => $activePeriod->id,
                 'name' => $activePeriod->name,
@@ -85,6 +91,8 @@ class PublicPortalController extends Controller
     {
         $activePeriod = $this->activePeriod();
         $settings = $this->loadPublicSettings();
+        $qris = $settings['payment_qris'] ?? [];
+        $qrisPath = $qris['qris_image_path'] ?? null;
 
         return Inertia::render('Public/ZakatForm', [
             'period' => $activePeriod ? [
@@ -93,6 +101,14 @@ class PublicPortalController extends Controller
                 'settings' => $activePeriod->settings,
             ] : null,
             'enabled' => (bool) data_get($settings, 'self_service.zakat_enabled', true),
+            'riceEnabled' => (bool) data_get($settings, 'self_service.zakat_rice_enabled', true),
+            'paymentQris' => [
+                'qris_image_url' => (is_string($qrisPath) && $qrisPath !== '' && Storage::disk('public')->exists($qrisPath))
+                    ? Storage::disk('public')->url($qrisPath)
+                    : null,
+                'qris_label' => $qris['qris_label'] ?? null,
+                'bank_account_info' => $qris['bank_account_info'] ?? null,
+            ],
             'orgProfile' => $settings['org_profile'] ?? [],
             'categories' => array_map(
                 fn (ZakatCategory $c): array => ['value' => $c->value, 'label' => $c->label()],
@@ -110,8 +126,12 @@ class PublicPortalController extends Controller
         $validated = $request->validated();
 
         try {
-            $transaction = $this->zakatService->submitSelfService($validated, $validated['items']);
-        } catch (DomainException $e) {
+            $transaction = $this->zakatService->submitSelfService(
+                $validated,
+                $validated['items'],
+                $request->file('payment_proof')
+            );
+        } catch (DomainException|InvalidArgumentException $e) {
             return back()->withErrors(['form' => $e->getMessage()])->withInput();
         }
 
@@ -148,7 +168,7 @@ class PublicPortalController extends Controller
     {
         try {
             $donation = $this->takjilService->submitSelfService($request->validated());
-        } catch (DomainException $e) {
+        } catch (DomainException|InvalidArgumentException $e) {
             return back()->withErrors(['form' => $e->getMessage()])->withInput();
         }
 
@@ -174,7 +194,10 @@ class PublicPortalController extends Controller
                 'receipt_code' => $zakatTransaction->receipt_code,
                 'ledger_ref' => $zakatTransaction->ledger_ref,
                 'muzakki_name' => $zakatTransaction->muzakki_name,
+                'address' => $zakatTransaction->address,
+                'rt_rw' => $zakatTransaction->rt_rw,
                 'show_on_board' => $zakatTransaction->show_on_board,
+                'hide_address_on_board' => $zakatTransaction->hide_address_on_board,
                 'status' => $zakatTransaction->status->value,
                 'status_label' => $zakatTransaction->status->label(),
                 'verified_at' => $zakatTransaction->verified_at?->toIso8601String(),
@@ -202,7 +225,7 @@ class PublicPortalController extends Controller
     private function loadPublicSettings(): array
     {
         return AppSetting::query()
-            ->whereIn('key', ['org_profile', 'public_board', 'self_service'])
+            ->whereIn('key', ['org_profile', 'public_board', 'self_service', 'payment_qris'])
             ->pluck('value', 'key')
             ->all();
     }

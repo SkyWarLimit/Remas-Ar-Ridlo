@@ -36,6 +36,7 @@ interface BoardItem {
 interface BoardRecent {
     id: number;
     display_name: string;
+    display_address: string | null;
     verified_at: string | null;
     items: BoardItem[];
 }
@@ -49,6 +50,7 @@ interface CategorySummary {
 
 interface BoardSummary {
     period: { id: number; name: string };
+    show_muzakki_list?: boolean;
     total_transactions: number;
     total_fitrah_jiwa: number;
     total_rice_kg: number;
@@ -89,6 +91,7 @@ const props = defineProps<{
     };
     selfService: {
         zakat_enabled: boolean;
+        zakat_rice_enabled?: boolean;
         takjil_enabled: boolean;
     };
     period: {
@@ -125,6 +128,8 @@ const categoryCards = computed(() => {
             ...liveBoard.value!.by_category[key],
         }));
 });
+
+const showMuzakkiList = computed(() => liveBoard.value?.show_muzakki_list !== false);
 
 const fetchBoard = async () => {
     if (!props.board || isRefreshing.value) return;
@@ -305,12 +310,12 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Recent Verified Muzakki (Privacy-Safe) -->
-                <div class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
+                <div v-if="showMuzakkiList" class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
                     <div class="flex flex-col justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4 sm:flex-row sm:items-center">
                         <h3 class="text-base font-bold text-[#1C1917]">Daftar Muzakki Terbaru</h3>
                         <p class="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
                             <Info class="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
-                            Nama disamarkan menjadi Hamba Allah atas permintaan muzakki
+                            Nama atau alamat disamarkan sesuai pilihan privasi muzakki
                         </p>
                     </div>
 
@@ -332,8 +337,15 @@ onUnmounted(() => {
                             </thead>
                             <tbody class="divide-y divide-[#E7E5E4]">
                                 <tr v-for="tx in liveBoard.recent" :key="tx.id" class="hover:bg-[#FAFAF9]/70">
-                                    <td class="px-5 py-3.5 font-semibold text-[#1C1917]">
-                                        {{ tx.display_name }}
+                                    <td class="px-5 py-3.5">
+                                        <p class="font-semibold text-[#1C1917]">{{ tx.display_name }}</p>
+                                        <p
+                                            v-if="tx.display_address"
+                                            class="mt-0.5 flex items-center gap-1 text-xs font-normal text-[#78716C]"
+                                        >
+                                            <MapPin class="h-3 w-3 shrink-0" />
+                                            <span>{{ tx.display_address }}</span>
+                                        </p>
                                     </td>
                                     <td class="px-5 py-3.5">
                                         <div class="flex flex-wrap gap-1.5">
@@ -368,7 +380,16 @@ onUnmounted(() => {
                     <div v-if="liveBoard.recent.length > 0" class="divide-y divide-[#E7E5E4] md:hidden">
                         <div v-for="tx in liveBoard.recent" :key="tx.id" class="space-y-2 p-4">
                             <div class="flex items-start justify-between gap-2">
-                                <p class="font-bold text-[#1C1917]">{{ tx.display_name }}</p>
+                                <div class="min-w-0">
+                                    <p class="font-bold text-[#1C1917]">{{ tx.display_name }}</p>
+                                    <p
+                                        v-if="tx.display_address"
+                                        class="mt-0.5 flex items-center gap-1 text-xs text-[#78716C]"
+                                    >
+                                        <MapPin class="h-3 w-3 shrink-0" />
+                                        <span class="truncate">{{ tx.display_address }}</span>
+                                    </p>
+                                </div>
                                 <StatusBadge value="verified" />
                             </div>
                             <div class="flex flex-wrap gap-1.5">
@@ -389,6 +410,15 @@ onUnmounted(() => {
                         </div>
                     </div>
                 </div>
+
+                <!-- Notice when muzakki list hidden by admin -->
+                <div
+                    v-else
+                    class="flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                >
+                    <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
+                    <span>Daftar rincian nama muzakki sedang disembunyikan sementara oleh panitia. Total penerimaan tetap diperbarui secara langsung.</span>
+                </div>
             </section>
 
             <!-- Info When Board Disabled / No Period -->
@@ -396,7 +426,7 @@ onUnmounted(() => {
                 <HeartHandshake class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
                 <h2 class="text-base font-bold text-[#1C1917]">Papan Rekap Zakat Sedang Tidak Ditampilkan</h2>
                 <p class="mt-1 text-sm text-[#57534E]">
-                    Silakan pantau kembali saat periode penerimaan aktif atau hubungi panitia Masjid Ar-Ridlo.
+                    Silakan pantau kembali saat periode penerimaan aktif atau hubungi panitia {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}.
                 </p>
             </section>
 

@@ -11,9 +11,12 @@ use App\Models\Period;
 use App\Models\User;
 use App\Models\ZakatTransaction;
 use DomainException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use InvalidArgumentException;
+use Throwable;
 
 class ZakatService
 {
@@ -21,64 +24,81 @@ class ZakatService
         private readonly ActivityLogService $activityLog
     ) {}
 
-    public function createWalkIn(array $data, array $items, User $actor): ZakatTransaction
-    {
+    public function createWalkIn(
+        array $data,
+        array $items,
+        User $actor,
+        ?UploadedFile $paymentProof = null
+    ): ZakatTransaction {
         $normalizedItems = $this->normalizeItems($items);
+        $proofPath = $paymentProof?->store('payment-proofs', 'local');
 
-        $transaction = DB::transaction(function () use ($data, $normalizedItems, $actor): ZakatTransaction {
-            $period = Period::query()
-                ->whereKey($data['period_id'])
-                ->lockForUpdate()
-                ->firstOrFail();
+        try {
+            $transaction = DB::transaction(function () use ($data, $normalizedItems, $actor, $proofPath): ZakatTransaction {
+                $period = Period::query()
+                    ->whereKey($data['period_id'])
+                    ->lockForUpdate()
+                    ->firstOrFail();
 
-            $receiptCode = $this->generateReceiptCode($period);
+                $receiptCode = $this->generateReceiptCode($period);
 
-            $transaction = ZakatTransaction::create([
-                'period_id' => $period->id,
-                'receipt_code' => $receiptCode,
-                'ledger_ref' => $this->nullableTrim($data['ledger_ref'] ?? null),
-                'muzakki_name' => trim((string) $data['muzakki_name']),
-                'phone' => $this->nullableTrim($data['phone'] ?? null),
-                'rt_rw' => $this->nullableTrim($data['rt_rw'] ?? null),
-                'show_on_board' => (bool) ($data['show_on_board'] ?? false),
-                'status' => VerificationStatus::Verified,
-                'source' => SubmissionSource::WalkIn,
-                'reject_reason' => null,
-                'created_by' => $actor->id,
-                'verified_by' => $actor->id,
-                'verified_at' => now(),
-            ]);
+                $transaction = ZakatTransaction::create([
+                    'period_id' => $period->id,
+                    'receipt_code' => $receiptCode,
+                    'ledger_ref' => $this->nullableTrim($data['ledger_ref'] ?? null),
+                    'muzakki_name' => trim((string) $data['muzakki_name']),
+                    'phone' => trim((string) $data['phone']),
+                    'rt_rw' => $this->nullableTrim($data['rt_rw'] ?? null),
+                    'address' => trim((string) $data['address']),
+                    'hide_address_on_board' => (bool) ($data['hide_address_on_board'] ?? false),
+                    'show_on_board' => (bool) ($data['show_on_board'] ?? false),
+                    'status' => VerificationStatus::Verified,
+                    'source' => SubmissionSource::WalkIn,
+                    'payment_proof_path' => $proofPath,
+                    'reject_reason' => null,
+                    'created_by' => $actor->id,
+                    'verified_by' => $actor->id,
+                    'verified_at' => now(),
+                ]);
 
-            $transaction->items()->createMany($normalizedItems);
+                $transaction->items()->createMany($normalizedItems);
 
-            $this->activityLog->log(
-                'zakat.walk_in_created',
-                $transaction,
-                null,
-                [
-                    'receipt_code' => $transaction->receipt_code,
-                    'ledger_ref' => $transaction->ledger_ref,
-                    'status' => $transaction->status->value,
-                    'items_count' => count($normalizedItems),
-                ],
-                $actor
-            );
+                $this->activityLog->log(
+                    'zakat.walk_in_created',
+                    $transaction,
+                    null,
+                    [
+                        'receipt_code' => $transaction->receipt_code,
+                        'ledger_ref' => $transaction->ledger_ref,
+                        'status' => $transaction->status->value,
+                        'hide_address_on_board' => $transaction->hide_address_on_board,
+                        'has_payment_proof' => $transaction->hasPaymentProof(),
+                        'items_count' => count($normalizedItems),
+                    ],
+                    $actor
+                );
 
-            return $transaction->load('items', 'period');
-        });
+                return $transaction->load('items', 'period');
+            });
+        } catch (Throwable $e) {
+            if (is_string($proofPath) && $proofPath !== '') {
+                Storage::disk('local')->delete($proofPath);
+            }
+            throw $e;
+        }
 
         $this->forgetPublicBoardCache($transaction->period_id);
 
         return $transaction;
     }
 
-    public function submitSelfService(array $data, array $items): ZakatTransaction
-    {
-        $enabled = (bool) data_get(
-            AppSetting::query()->where('key', 'self_service')->value('value'),
-            'zakat_enabled',
-            true
-        );
+    public function submitSelfService(
+        array $data,
+        array $items,
+        ?UploadedFile $paymentProof = null
+    ): ZakatTransaction {
+        $selfService = AppSetting::query()->where('key', 'self_service')->value('value');
+        $enabled = (bool) data_get($selfService, 'zakat_enabled', true);
 
         if (! $enabled) {
             throw new DomainException('Form pengajuan zakat mandiri sedang ditutup.');
@@ -86,44 +106,75 @@ class ZakatService
 
         $normalizedItems = $this->normalizeItems($items);
 
-        return DB::transaction(function () use ($data, $normalizedItems): ZakatTransaction {
-            $period = Period::query()
-                ->whereKey($data['period_id'])
-                ->where('is_active', true)
-                ->firstOrFail();
+        $riceEnabled = (bool) data_get($selfService, 'zakat_rice_enabled', true);
+        $hasRiceItem = collect($normalizedItems)->contains(
+            fn (array $item): bool => $item['payment_medium'] === PaymentMedium::Beras->value
+        );
 
-            $transaction = ZakatTransaction::create([
-                'period_id' => $period->id,
-                'receipt_code' => null,
-                'ledger_ref' => null,
-                'muzakki_name' => trim((string) $data['muzakki_name']),
-                'phone' => $this->nullableTrim($data['phone'] ?? null),
-                'rt_rw' => $this->nullableTrim($data['rt_rw'] ?? null),
-                'show_on_board' => (bool) ($data['show_on_board'] ?? false),
-                'status' => VerificationStatus::Pending,
-                'source' => SubmissionSource::SelfService,
-                'reject_reason' => null,
-                'created_by' => null,
-                'verified_by' => null,
-                'verified_at' => null,
-            ]);
+        if ($hasRiceItem && ! $riceEnabled) {
+            throw new DomainException('Pengajuan zakat berupa beras secara mandiri saat ini sedang ditutup. Silakan serahkan langsung ke meja panitia.');
+        }
 
-            $transaction->items()->createMany($normalizedItems);
+        $hasCashItem = collect($normalizedItems)->contains(
+            fn (array $item): bool => $item['payment_medium'] === PaymentMedium::Uang->value
+        );
 
-            $this->activityLog->log(
-                'zakat.self_service_submitted',
-                $transaction,
-                null,
-                [
-                    'status' => $transaction->status->value,
-                    'source' => $transaction->source->value,
-                    'items_count' => count($normalizedItems),
-                ],
-                null
-            );
+        if ($hasCashItem && $paymentProof === null) {
+            throw new DomainException('Bukti pembayaran wajib diunggah jika terdapat setoran berupa uang.');
+        }
 
-            return $transaction->load('items', 'period');
-        });
+        $proofPath = $paymentProof?->store('payment-proofs', 'local');
+
+        try {
+            return DB::transaction(function () use ($data, $normalizedItems, $proofPath): ZakatTransaction {
+                $period = Period::query()
+                    ->whereKey($data['period_id'])
+                    ->where('is_active', true)
+                    ->firstOrFail();
+
+                $transaction = ZakatTransaction::create([
+                    'period_id' => $period->id,
+                    'receipt_code' => null,
+                    'ledger_ref' => null,
+                    'muzakki_name' => trim((string) $data['muzakki_name']),
+                    'phone' => trim((string) $data['phone']),
+                    'rt_rw' => $this->nullableTrim($data['rt_rw'] ?? null),
+                    'address' => trim((string) $data['address']),
+                    'hide_address_on_board' => (bool) ($data['hide_address_on_board'] ?? false),
+                    'show_on_board' => (bool) ($data['show_on_board'] ?? false),
+                    'status' => VerificationStatus::Pending,
+                    'source' => SubmissionSource::SelfService,
+                    'payment_proof_path' => $proofPath,
+                    'reject_reason' => null,
+                    'created_by' => null,
+                    'verified_by' => null,
+                    'verified_at' => null,
+                ]);
+
+                $transaction->items()->createMany($normalizedItems);
+
+                $this->activityLog->log(
+                    'zakat.self_service_submitted',
+                    $transaction,
+                    null,
+                    [
+                        'status' => $transaction->status->value,
+                        'source' => $transaction->source->value,
+                        'hide_address_on_board' => $transaction->hide_address_on_board,
+                        'has_payment_proof' => $transaction->hasPaymentProof(),
+                        'items_count' => count($normalizedItems),
+                    ],
+                    null
+                );
+
+                return $transaction->load('items', 'period');
+            });
+        } catch (Throwable $e) {
+            if (is_string($proofPath) && $proofPath !== '') {
+                Storage::disk('local')->delete($proofPath);
+            }
+            throw $e;
+        }
     }
 
     public function verify(ZakatTransaction $transaction, User $actor, ?string $ledgerRef = null): ZakatTransaction
@@ -245,7 +296,9 @@ class ZakatService
                 'muzakki_name' => $locked->muzakki_name,
                 'phone' => $locked->phone,
                 'rt_rw' => $locked->rt_rw,
+                'address' => $locked->address,
                 'show_on_board' => $locked->show_on_board,
+                'hide_address_on_board' => $locked->hide_address_on_board,
             ];
 
             $locked->update([
@@ -256,14 +309,20 @@ class ZakatService
                     ? trim((string) $data['muzakki_name'])
                     : $locked->muzakki_name,
                 'phone' => array_key_exists('phone', $data)
-                    ? $this->nullableTrim($data['phone'])
+                    ? trim((string) $data['phone'])
                     : $locked->phone,
                 'rt_rw' => array_key_exists('rt_rw', $data)
                     ? $this->nullableTrim($data['rt_rw'])
                     : $locked->rt_rw,
+                'address' => array_key_exists('address', $data)
+                    ? trim((string) $data['address'])
+                    : $locked->address,
                 'show_on_board' => array_key_exists('show_on_board', $data)
                     ? (bool) $data['show_on_board']
                     : $locked->show_on_board,
+                'hide_address_on_board' => array_key_exists('hide_address_on_board', $data)
+                    ? (bool) $data['hide_address_on_board']
+                    : $locked->hide_address_on_board,
             ]);
 
             if ($normalizedItems !== null) {
@@ -276,7 +335,9 @@ class ZakatService
                 'muzakki_name' => $locked->muzakki_name,
                 'phone' => $locked->phone,
                 'rt_rw' => $locked->rt_rw,
+                'address' => $locked->address,
                 'show_on_board' => $locked->show_on_board,
+                'hide_address_on_board' => $locked->hide_address_on_board,
             ];
 
             if ($normalizedItems !== null) {
@@ -339,20 +400,17 @@ class ZakatService
     }
 
     /**
-     * Ringkasan papan publik ter-cache tanpa kolom PII (phone, rt_rw, ledger_ref, note).
+     * Ringkasan papan publik ter-cache tanpa kolom PII mentah (phone, rt_rw, ledger_ref, note, payment_proof_path).
      */
     public function getPublicBoardSummary(Period $period, int $limit = 20): array
     {
-        $ttl = (int) data_get(
-            AppSetting::query()->where('key', 'public_board')->value('value'),
-            'cache_ttl_seconds',
-            20
-        );
-        $ttl = max(5, $ttl);
+        $boardSetting = AppSetting::query()->where('key', 'public_board')->value('value');
+        $ttl = max(5, (int) data_get($boardSetting, 'cache_ttl_seconds', 20));
+        $showMuzakkiList = (bool) data_get($boardSetting, 'show_muzakki_list', true);
 
         $cacheKey = $this->publicBoardCacheKey($period->id);
 
-        return Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($period, $limit): array {
+        return Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($period, $limit, $showMuzakkiList): array {
             $totalTransactions = ZakatTransaction::query()
                 ->where('period_id', $period->id)
                 ->where('status', VerificationStatus::Verified)
@@ -415,50 +473,57 @@ class ZakatService
                 }
             }
 
-            $recent = ZakatTransaction::query()
-                ->with(['items' => function ($query): void {
-                    $query->select([
+            $recent = [];
+            if ($showMuzakkiList) {
+                $recent = ZakatTransaction::query()
+                    ->with(['items' => function ($query): void {
+                        $query->select([
+                            'id',
+                            'zakat_transaction_id',
+                            'category',
+                            'payment_medium',
+                            'qty',
+                            'rice_kg',
+                            'cash_amount',
+                        ]);
+                    }])
+                    ->select([
                         'id',
-                        'zakat_transaction_id',
-                        'category',
-                        'payment_medium',
-                        'qty',
-                        'rice_kg',
-                        'cash_amount',
-                    ]);
-                }])
-                ->select([
-                    'id',
-                    'muzakki_name',
-                    'show_on_board',
-                    'verified_at',
-                ])
-                ->where('period_id', $period->id)
-                ->where('status', VerificationStatus::Verified)
-                ->orderByDesc('verified_at')
-                ->limit($limit)
-                ->get()
-                ->map(fn (ZakatTransaction $tx): array => [
-                    'id' => $tx->id,
-                    'display_name' => $tx->displayName(),
-                    'verified_at' => $tx->verified_at?->toIso8601String(),
-                    'items' => $tx->items->map(fn ($item): array => [
-                        'category' => $item->category->value,
-                        'category_label' => $item->category->label(),
-                        'payment_medium' => $item->payment_medium->value,
-                        'qty' => $item->qty,
-                        'rice_kg' => $item->rice_kg !== null ? (float) $item->rice_kg : null,
-                        'cash_amount' => $item->cash_amount,
-                    ])->values()->all(),
-                ])
-                ->values()
-                ->all();
+                        'muzakki_name',
+                        'address',
+                        'hide_address_on_board',
+                        'show_on_board',
+                        'verified_at',
+                    ])
+                    ->where('period_id', $period->id)
+                    ->where('status', VerificationStatus::Verified)
+                    ->orderByDesc('verified_at')
+                    ->limit($limit)
+                    ->get()
+                    ->map(fn (ZakatTransaction $tx): array => [
+                        'id' => $tx->id,
+                        'display_name' => $tx->displayName(),
+                        'display_address' => $tx->displayAddress(),
+                        'verified_at' => $tx->verified_at?->toIso8601String(),
+                        'items' => $tx->items->map(fn ($item): array => [
+                            'category' => $item->category->value,
+                            'category_label' => $item->category->label(),
+                            'payment_medium' => $item->payment_medium->value,
+                            'qty' => $item->qty,
+                            'rice_kg' => $item->rice_kg !== null ? (float) $item->rice_kg : null,
+                            'cash_amount' => $item->cash_amount,
+                        ])->values()->all(),
+                    ])
+                    ->values()
+                    ->all();
+            }
 
             return [
                 'period' => [
                     'id' => $period->id,
                     'name' => $period->name,
                 ],
+                'show_muzakki_list' => $showMuzakkiList,
                 'total_transactions' => $totalTransactions,
                 'total_fitrah_jiwa' => $totalFitrahJiwa,
                 'total_rice_kg' => round($totalRiceKg, 2),

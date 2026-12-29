@@ -43,6 +43,9 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/', [ZakatTransactionController::class, 'index'])->name('index');
         Route::post('/', [ZakatTransactionController::class, 'store'])->name('store');
         Route::get('/{zakatTransaction}', [ZakatTransactionController::class, 'show'])->name('show');
+        Route::get('/{zakatTransaction}/bukti-pembayaran', [ZakatTransactionController::class, 'paymentProof'])
+            ->withTrashed()
+            ->name('payment-proof');
         Route::put('/{zakatTransaction}', [ZakatTransactionController::class, 'update'])->name('update');
         Route::post('/{zakatTransaction}/verify', [ZakatTransactionController::class, 'verify'])->name('verify');
         Route::post('/{zakatTransaction}/reject', [ZakatTransactionController::class, 'reject'])->name('reject');
@@ -118,6 +121,12 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/pengaturan', [AppSettingController::class, 'index'])->name('settings.index');
             Route::put('/pengaturan/{appSetting}', [AppSettingController::class, 'update'])->name('settings.update');
+            Route::post('/pengaturan/{appSetting}/logo', [AppSettingController::class, 'uploadLogo'])->name('settings.logo.upload');
+            Route::delete('/pengaturan/{appSetting}/logo/{slot}', [AppSettingController::class, 'deleteLogo'])
+                ->whereIn('slot', ['remas', 'mosque'])
+                ->name('settings.logo.delete');
+            Route::post('/pengaturan/{appSetting}/qris', [AppSettingController::class, 'uploadQris'])->name('settings.qris.upload');
+            Route::delete('/pengaturan/{appSetting}/qris', [AppSettingController::class, 'deleteQris'])->name('settings.qris.delete');
 
             Route::get('/pengguna', [StaffUserController::class, 'index'])->name('users.index');
             Route::post('/pengguna', [StaffUserController::class, 'store'])->name('users.store');
@@ -125,13 +134,6 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::post('/pengguna/{user}/toggle-active', [StaffUserController::class, 'toggleActive'])->name('users.toggle-active');
 
             Route::get('/log-audit', [ActivityLogController::class, 'index'])->name('logs.index');
-
-            Route::get('/pengaturan', [AppSettingController::class, 'index'])->name('settings.index');
-            Route::put('/pengaturan/{appSetting}', [AppSettingController::class, 'update'])->name('settings.update');
-            Route::post('/pengaturan/{appSetting}/logo', [AppSettingController::class, 'uploadLogo'])->name('settings.logo.upload');
-            Route::delete('/pengaturan/{appSetting}/logo/{slot}', [AppSettingController::class, 'deleteLogo'])
-                ->whereIn('slot', ['remas', 'mosque'])
-                ->name('settings.logo.delete');
         });
     });
 });
