@@ -141,3 +141,91 @@
         @apply bg-background text-foreground;
     }
 }
+
+:root {
+    --remas-emerald-dark: #064e3b;
+    --remas-emerald: #065f46;
+    --remas-emerald-hover: #047857;
+    --remas-emerald-soft: #ecfdf5;
+    --remas-amber: #d97706;
+    --remas-amber-soft: #fffbeb;
+    --remas-canvas: #fafaf9;
+    --remas-border: #e7e5e4;
+    --remas-ink: #1c1917;
+    --remas-muted: #57534e;
+}
+
+body {
+    font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    color: var(--remas-ink);
+    background-color: var(--remas-canvas);
+}
+
+.bg-canvas-remas {
+    background: linear-gradient(
+        180deg,
+        rgba(236, 253, 245, 0.65) 0%,
+        #fafaf9 38%,
+        #fafaf9 72%,
+        rgba(255, 251, 235, 0.5) 100%
+    );
+}
+
+.bg-hero-remas {
+    background:
+        radial-gradient(circle at 92% 14%, rgba(217, 119, 6, 0.28) 0%, rgba(217, 119, 6, 0) 42%),
+        linear-gradient(135deg, #064e3b 0%, #065f46 52%, #047857 100%);
+}
+
+.hero-pattern-overlay {
+    background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+    background-size: 22px 22px;
+    opacity: 0.22;
+}
+
+.card-rice {
+    background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%);
+    border: 1px solid rgba(253, 230, 138, 0.85);
+}
+
+.card-cash {
+    background: linear-gradient(135deg, #ffffff 0%, #ecfdf5 100%);
+    border: 1px solid rgba(167, 243, 208, 0.85);
+}
+
+.btn-emerald {
+    background: linear-gradient(90deg, #065f46 0%, #059669 100%);
+    color: #ffffff;
+}
+
+.btn-emerald:hover {
+    background: linear-gradient(90deg, #047857 0%, #10b981 100%);
+}
+
+.btn-amber {
+    background: linear-gradient(90deg, #d97706 0%, #f59e0b 100%);
+    color: #ffffff;
+}
+
+.btn-amber:hover {
+    background: linear-gradient(90deg, #b45309 0%, #d97706 100%);
+}
+
+.bg-accent-strip {
+    background: linear-gradient(90deg, #065f46 0%, #0d9488 100%);
+}
+
+.sidebar-item-active {
+    background: linear-gradient(90deg, #ecfdf5 0%, rgba(236, 253, 245, 0) 100%);
+    border-left: 3px solid #065f46;
+    color: #065f46;
+}
+
+@media print {
+    .no-print {
+        display: none !important;
+    }
+    body {
+        background: #ffffff !important;
+    }
+}

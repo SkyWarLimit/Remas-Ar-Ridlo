@@ -2,6 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\VerificationStatus;
+use App\Models\Period;
+use App\Models\TakjilDonation;
+use App\Models\ZakatTransaction;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -42,6 +46,35 @@ class HandleInertiaRequests extends Middleware
                 'user' => $request->user(),
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            'flash' => [
+                'success' => fn () => $request->session()->get('success'),
+                'error' => fn () => $request->session()->get('error'),
+                'submitted_reference' => fn () => $request->session()->get('submitted_reference'),
+            ],
+            'navCounts' => fn () => $this->pendingNavCounts($request),
+        ];
+    }
+
+    private function pendingNavCounts(Request $request): array
+    {
+        if (! $request->user()) {
+            return ['zakat_pending' => 0, 'takjil_pending' => 0];
+        }
+
+        $activePeriodId = Period::query()->where('is_active', true)->orderByDesc('id')->value('id');
+        if (! $activePeriodId) {
+            return ['zakat_pending' => 0, 'takjil_pending' => 0];
+        }
+
+        return [
+            'zakat_pending' => ZakatTransaction::query()
+                ->where('period_id', $activePeriodId)
+                ->where('status', VerificationStatus::Pending)
+                ->count(),
+            'takjil_pending' => TakjilDonation::query()
+                ->where('period_id', $activePeriodId)
+                ->where('status', VerificationStatus::Pending)
+                ->count(),
         ];
     }
 }

@@ -1,0 +1,390 @@
+<script setup lang="ts">
+import { Head, useForm } from '@inertiajs/vue3';
+import { CalendarDays, CheckCircle2, Clock, Info, Plus, X } from 'lucide-vue-next';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+import StatusBadge from '@/components/remas/StatusBadge.vue';
+import PublicLayout from '@/layouts/PublicLayout.vue';
+import { formatDate, formatShortDate } from '@/lib/format';
+
+interface TakjilEntry {
+    id: number;
+    donor_name: string;
+    portion_count: number | null;
+    menu_note: string | null;
+    status: string;
+    status_label: string;
+}
+
+interface CalendarDay {
+    ramadan_day: number;
+    donation_date: string | null;
+    donor_count: number;
+    verified_count: number;
+    pending_count: number;
+    entries: TakjilEntry[];
+}
+
+const props = defineProps<{
+    period: {
+        id: number;
+        name: string;
+        start_date: string | null;
+    } | null;
+    calendar: {
+        period: { id: number; name: string };
+        days: CalendarDay[];
+        generated_at: string;
+    } | null;
+    enabled: boolean;
+    orgProfile: {
+        mosque_name?: string;
+    };
+}>();
+
+const selectedDayNumber = ref<number>(1);
+const modalOpen = ref(false);
+
+const selectedDay = computed<CalendarDay | null>(() => {
+    if (!props.calendar?.days?.length) return null;
+    return (
+        props.calendar.days.find((d) => d.ramadan_day === selectedDayNumber.value) ??
+        props.calendar.days[0]
+    );
+});
+
+const form = useForm({
+    period_id: props.period?.id ?? 0,
+    ramadan_day: 1,
+    donation_date: '' as string | null,
+    donor_name: '',
+    phone: '',
+    portion_count: '' as number | string,
+    menu_note: '',
+});
+
+const errorsMap = computed(() => form.errors as Record<string, string>);
+
+const openModal = () => {
+    if (!props.period || !selectedDay.value || !props.enabled) return;
+    form.clearErrors();
+    form.period_id = props.period.id;
+    form.ramadan_day = selectedDay.value.ramadan_day;
+    form.donation_date = selectedDay.value.donation_date ?? null;
+    modalOpen.value = true;
+};
+
+const closeModal = () => {
+    modalOpen.value = false;
+};
+
+const submit = () => {
+    form.transform((data) => ({
+        period_id: data.period_id,
+        ramadan_day: data.ramadan_day,
+        donation_date: data.donation_date || null,
+        donor_name: data.donor_name,
+        phone: data.phone.trim() || null,
+        portion_count: data.portion_count === '' ? null : Number(data.portion_count),
+        menu_note: data.menu_note.trim() || null,
+    })).post('/jadwal-takjil', {
+        preserveScroll: true,
+        onSuccess: () => {
+            form.reset('donor_name', 'phone', 'portion_count', 'menu_note');
+            closeModal();
+        },
+    });
+};
+
+const dayCellClass = (day: CalendarDay): string => {
+    const isSelected = day.ramadan_day === selectedDayNumber.value;
+    const ring = isSelected ? 'ring-2 ring-[#D97706] ring-offset-2' : '';
+
+    if (day.donor_count >= 2) {
+        return `bg-gradient-to-br from-[#065F46] to-[#047857] text-white border-[#065F46] ${ring}`;
+    }
+    if (day.donor_count === 1) {
+        return `bg-gradient-to-br from-[#ECFDF5] to-white text-[#065F46] border-[#A7F3D0] ${ring}`;
+    }
+    return `bg-white border-dashed border-[#D6D3D1] text-[#1C1917] hover:border-[#065F46]/50 ${ring}`;
+};
+
+const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && modalOpen.value) {
+        closeModal();
+    }
+};
+
+onMounted(() => {
+    window.addEventListener('keydown', handleKeyDown);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('keydown', handleKeyDown);
+});
+</script>
+
+<template>
+    <PublicLayout>
+        <Head title="Jadwal Donatur Takjil — Remas Ar-Ridlo" />
+
+        <div class="space-y-6">
+            <div class="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+                <div>
+                    <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1917]">
+                        Jadwal Donatur Takjil
+                    </h1>
+                    <p class="mt-1 text-sm text-[#57534E]">
+                        {{ period?.name ?? 'Ramadan' }} • Satu tanggal dapat diisi lebih dari satu donatur buka puasa.
+                    </p>
+                </div>
+                <span
+                    v-if="!enabled"
+                    class="w-fit rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#B45309]"
+                >
+                    Pendaftaran mandiri sedang ditutup
+                </span>
+            </div>
+
+            <div v-if="!calendar" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
+                <CalendarDays class="mx-auto mb-2 h-8 w-8 text-[#A8A29E]" />
+                <p class="text-sm font-semibold text-[#57534E]">Belum ada periode Ramadan aktif untuk jadwal takjil.</p>
+            </div>
+
+            <div v-else class="grid items-start gap-6 lg:grid-cols-12">
+                <!-- Left: 30-Day Grid -->
+                <div class="space-y-4 lg:col-span-8">
+                    <div class="flex flex-wrap items-center gap-4 rounded-2xl border border-[#E7E5E4] bg-white px-4 py-3 text-xs font-semibold text-[#57534E]">
+                        <span class="inline-flex items-center gap-2">
+                            <span class="h-3.5 w-3.5 rounded border border-dashed border-[#A8A29E] bg-white" />
+                            Kosong
+                        </span>
+                        <span class="inline-flex items-center gap-2">
+                            <span class="h-3.5 w-3.5 rounded border border-[#A7F3D0] bg-[#ECFDF5]" />
+                            Terisi (1 Donatur)
+                        </span>
+                        <span class="inline-flex items-center gap-2">
+                            <span class="h-3.5 w-3.5 rounded bg-[#065F46]" />
+                            2+ Donatur
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-5 gap-2 sm:grid-cols-6 sm:gap-3">
+                        <button
+                            v-for="day in calendar.days"
+                            :key="day.ramadan_day"
+                            type="button"
+                            class="relative flex min-h-[76px] flex-col items-start justify-between rounded-2xl border p-2.5 text-left transition sm:min-h-[88px] sm:p-3"
+                            :class="dayCellClass(day)"
+                            @click="selectedDayNumber = day.ramadan_day"
+                        >
+                            <div class="flex w-full items-start justify-between gap-1">
+                                <span class="text-xs font-extrabold tabular-nums sm:text-sm">
+                                    H{{ day.ramadan_day }}
+                                </span>
+                                <span
+                                    v-if="day.donor_count >= 2"
+                                    class="rounded-full bg-[#F59E0B] px-1.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums"
+                                >
+                                    {{ day.donor_count }}x
+                                </span>
+                                <span
+                                    v-else-if="day.donor_count === 1"
+                                    class="h-2 w-2 rounded-full"
+                                    :class="day.verified_count > 0 ? 'bg-[#059669]' : 'bg-[#D97706]'"
+                                />
+                            </div>
+                            <span
+                                class="text-[10px] font-medium tabular-nums sm:text-[11px]"
+                                :class="day.donor_count >= 2 ? 'text-emerald-100' : 'text-[#78716C]'"
+                            >
+                                {{ day.donation_date ? formatShortDate(day.donation_date) : `Hari ${day.ramadan_day}` }}
+                            </span>
+                        </button>
+                    </div>
+
+                    <p class="flex items-center gap-1.5 text-xs text-[#78716C]">
+                        <Info class="h-3.5 w-3.5 shrink-0" />
+                        Nomor WhatsApp donatur tidak ditampilkan ke publik.
+                    </p>
+                </div>
+
+                <!-- Right: Selected Day Detail -->
+                <aside v-if="selectedDay" class="rounded-2xl border border-[#E7E5E4] bg-white p-5 lg:sticky lg:top-24 lg:col-span-4">
+                    <div class="border-b border-[#E7E5E4] pb-4">
+                        <p class="text-xs font-bold tracking-wide text-[#065F46] uppercase">
+                            Detail Slot Terpilih
+                        </p>
+                        <h2 class="mt-0.5 text-xl font-extrabold text-[#1C1917]">
+                            Hari ke-{{ selectedDay.ramadan_day }} Ramadan
+                        </h2>
+                        <p v-if="selectedDay.donation_date" class="text-xs font-medium text-[#57534E] tabular-nums">
+                            {{ formatDate(selectedDay.donation_date) }}
+                        </p>
+                        <div class="mt-3 flex flex-wrap gap-2 text-xs font-semibold tabular-nums">
+                            <span class="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[#065F46]">
+                                <CheckCircle2 class="h-3.5 w-3.5" />
+                                {{ selectedDay.verified_count }} Terverifikasi
+                            </span>
+                            <span
+                                v-if="selectedDay.pending_count > 0"
+                                class="inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2.5 py-0.5 text-[#B45309]"
+                            >
+                                <Clock class="h-3.5 w-3.5" />
+                                {{ selectedDay.pending_count }} Menunggu
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="my-4 space-y-2.5">
+                        <div
+                            v-if="selectedDay.entries.length === 0"
+                            class="rounded-xl border border-dashed border-[#D6D3D1] bg-[#FAFAF9] p-5 text-center"
+                        >
+                            <p class="text-sm font-semibold text-[#57534E]">Belum ada donatur pada tanggal ini.</p>
+                            <p class="mt-0.5 text-xs text-[#78716C]">Jadilah yang pertama berbagi takjil.</p>
+                        </div>
+
+                        <div
+                            v-for="entry in selectedDay.entries"
+                            :key="entry.id"
+                            class="space-y-1.5 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5"
+                        >
+                            <div class="flex items-start justify-between gap-2">
+                                <p class="text-sm font-bold text-[#1C1917]">{{ entry.donor_name }}</p>
+                                <StatusBadge :value="entry.status" :label="entry.status_label" />
+                            </div>
+                            <p class="text-xs font-medium text-[#57534E]">
+                                <span v-if="entry.portion_count" class="font-semibold text-[#065F46] tabular-nums">
+                                    {{ entry.portion_count }} porsi
+                                </span>
+                                <span v-if="entry.portion_count && entry.menu_note"> • </span>
+                                <span v-if="entry.menu_note">{{ entry.menu_note }}</span>
+                                <span v-if="!entry.portion_count && !entry.menu_note">Menu menyusul</span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <button
+                        type="button"
+                        class="btn-emerald flex min-h-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50"
+                        :disabled="!enabled"
+                        @click="openModal"
+                    >
+                        <Plus class="h-4 w-4" />
+                        Daftar Donatur Tanggal Ini
+                    </button>
+                </aside>
+            </div>
+        </div>
+
+        <!-- Self-Service Registration Modal -->
+        <div v-if="modalOpen" class="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+            <div class="absolute inset-0 bg-black/40 backdrop-blur-[1px]" @click="closeModal" />
+            <div class="relative z-10 w-full max-w-md rounded-t-3xl bg-white p-5 shadow-xl sm:rounded-2xl sm:p-6">
+                <div class="mb-4 flex items-start justify-between gap-2">
+                    <div>
+                        <p class="text-xs font-bold text-[#065F46] uppercase">Daftar Takjil Mandiri</p>
+                        <h3 class="text-lg font-extrabold text-[#1C1917]">
+                            Hari ke-{{ form.ramadan_day }} Ramadan
+                        </h3>
+                    </div>
+                    <button
+                        type="button"
+                        class="rounded-xl p-1.5 text-[#57534E] hover:bg-[#F5F5F4]"
+                        aria-label="Tutup modal"
+                        @click="closeModal"
+                    >
+                        <X class="h-5 w-5" />
+                    </button>
+                </div>
+
+                <form class="space-y-4" @submit.prevent="submit">
+                    <div
+                        v-if="errorsMap.form"
+                        class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
+                    >
+                        {{ errorsMap.form }}
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="donor_name">
+                            Nama Donatur / Keluarga <span class="text-[#DC2626]">*</span>
+                        </label>
+                        <input
+                            id="donor_name"
+                            v-model="form.donor_name"
+                            type="text"
+                            required
+                            placeholder="Contoh: Kel. H. Ahmad atau Hamba Allah"
+                            class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm outline-none focus:border-[#065F46]"
+                        />
+                        <p v-if="form.errors.donor_name" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.donor_name }}</p>
+                    </div>
+
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="takjil_phone">
+                                No. WhatsApp <span class="font-normal text-[#78716C]">(opsional)</span>
+                            </label>
+                            <input
+                                id="takjil_phone"
+                                v-model="form.phone"
+                                type="tel"
+                                placeholder="081234567890"
+                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                            />
+                        </div>
+
+                        <div>
+                            <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="portion_count">
+                                Perkiraan Porsi <span class="font-normal text-[#78716C]">(opsional)</span>
+                            </label>
+                            <input
+                                id="portion_count"
+                                v-model="form.portion_count"
+                                type="number"
+                                min="1"
+                                placeholder="Contoh: 50"
+                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                            />
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="menu_note">
+                            Catatan Menu <span class="font-normal text-[#78716C]">(opsional)</span>
+                        </label>
+                        <textarea
+                            id="menu_note"
+                            v-model="form.menu_note"
+                            rows="2"
+                            placeholder="Contoh: Kolak, kurma, dan air mineral"
+                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                        />
+                    </div>
+
+                    <p class="text-[11px] text-[#78716C]">
+                        Pendaftaran akan berstatus <strong>Menunggu</strong> hingga dikonfirmasi panitia Remas Ar-Ridlo.
+                    </p>
+
+                    <div class="flex gap-2 pt-1">
+                        <button
+                            type="button"
+                            class="min-h-11 flex-1 rounded-xl border border-[#E7E5E4] text-sm font-semibold text-[#57534E] hover:bg-[#F5F5F4]"
+                            @click="closeModal"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            class="btn-emerald min-h-11 flex-1 rounded-xl text-sm font-bold disabled:opacity-60"
+                            :disabled="form.processing"
+                        >
+                            {{ form.processing ? 'Mengirim...' : 'Kirim Pendaftaran' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </PublicLayout>
+</template>
