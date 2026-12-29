@@ -356,7 +356,7 @@ onUnmounted(() => {
                                 Papan Rekap Zakat Live
                             </h2>
                             <span class="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
-                                <span class="h-2 w-2 animate-pulse rounded-full bg-[#059669]" />
+                                <span class="remas-live-dot h-2 w-2 rounded-full bg-[#059669]" />
                                 Live • Terverifikasi
                             </span>
                         </div>
@@ -563,7 +563,7 @@ onUnmounted(() => {
                                 Papan Rekap Qurban Live
                             </h2>
                             <span class="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
-                                <span class="h-2 w-2 animate-pulse rounded-full bg-[#059669]" />
+                                <span class="remas-live-dot h-2 w-2 rounded-full bg-[#059669]" />
                                 Live • {{ liveQurbanBoard.period.name }}
                             </span>
                         </div>

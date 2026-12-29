@@ -130,7 +130,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-    <div class="bg-canvas-remas flex min-h-screen flex-col text-[#1C1917]">
+    <div class="bg-canvas-remas isolate flex min-h-screen flex-col overflow-x-clip text-[#1C1917]">
+        <div class="remas-ambient-layer no-print" aria-hidden="true">
+            <div class="remas-orb-emerald" />
+            <div class="remas-orb-amber" />
+        </div>
         <OfflineBanner />
 
         <header class="no-print sticky top-0 z-40 border-b border-[#E7E5E4]/80 bg-white/85 backdrop-blur-md">

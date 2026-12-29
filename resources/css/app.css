@@ -602,3 +602,276 @@ html.dark .hover\:bg-stone-50:hover,
 html.dark .hover\:bg-gray-50:hover {
     background-color: #292524;
 }
+
+/* =====================================================================
+ * Batch 5 — Pure CSS Idle Animations, Micro-Interactions & Dark Mode Fix
+ * ===================================================================== */
+
+/* --- 1. Ambient Background Orbs (GPU-composited, bebas layout shift) --- */
+@keyframes remas-orb-drift-a {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+        transform: translate3d(28px, 18px, 0) scale(1.08);
+    }
+    100% {
+        transform: translate3d(-14px, 32px, 0) scale(0.96);
+    }
+}
+
+@keyframes remas-orb-drift-b {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+        transform: translate3d(-26px, -20px, 0) scale(1.07);
+    }
+    100% {
+        transform: translate3d(16px, -28px, 0) scale(0.95);
+    }
+}
+
+.remas-ambient-layer {
+    pointer-events: none;
+    position: fixed;
+    inset: 0;
+    z-index: -10;
+    overflow: hidden;
+}
+
+.remas-orb-emerald {
+    position: absolute;
+    top: -8rem;
+    left: -7rem;
+    height: 24rem;
+    width: 24rem;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(5, 150, 105, 0.12) 0%, rgba(5, 150, 105, 0) 70%);
+    animation: remas-orb-drift-a 22s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
+.remas-orb-amber {
+    position: absolute;
+    right: -7rem;
+    bottom: -8rem;
+    height: 24rem;
+    width: 24rem;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(217, 119, 6, 0.11) 0%, rgba(217, 119, 6, 0) 70%);
+    animation: remas-orb-drift-b 26s ease-in-out infinite alternate;
+    will-change: transform;
+}
+
+/* --- 2. Hero Pattern & Soft Radial Glow --- */
+@keyframes remas-pattern-drift {
+    0% {
+        transform: translate3d(0, 0, 0);
+        opacity: 0.2;
+    }
+    50% {
+        transform: translate3d(-11px, 11px, 0);
+        opacity: 0.28;
+    }
+    100% {
+        transform: translate3d(-22px, 0, 0);
+        opacity: 0.2;
+    }
+}
+
+@keyframes remas-hero-glow {
+    0% {
+        transform: translate3d(0, 0, 0) scale(1);
+        opacity: 0.7;
+    }
+    100% {
+        transform: translate3d(-24px, 16px, 0) scale(1.12);
+        opacity: 1;
+    }
+}
+
+.bg-hero-remas::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    top: -35%;
+    right: -15%;
+    z-index: 0;
+    height: 170%;
+    width: 65%;
+    border-radius: 9999px;
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.22) 0%, rgba(245, 158, 11, 0) 68%);
+    animation: remas-hero-glow 16s ease-in-out infinite alternate;
+}
+
+.bg-hero-remas .hero-pattern-overlay {
+    animation: remas-pattern-drift 24s ease-in-out infinite;
+    will-change: transform, opacity;
+}
+
+/* --- 3. Indikator Live Halo Ring --- */
+@keyframes remas-live-ring {
+    0% {
+        transform: scale(1);
+        opacity: 0.65;
+    }
+    70%,
+    100% {
+        transform: scale(2.35);
+        opacity: 0;
+    }
+}
+
+.remas-live-dot {
+    position: relative;
+    display: inline-block;
+}
+
+.remas-live-dot::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset: 0;
+    border-radius: 9999px;
+    background-color: inherit;
+    animation: remas-live-ring 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* --- 4. Subtle Card Fade-Up (pakai backwards agar tidak mengunci modal fixed) --- */
+@keyframes remas-fade-up {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 10px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+.bg-hero-remas,
+.card-rice,
+.card-cash,
+.remas-enter {
+    animation: remas-fade-up 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.card-cash {
+    animation-delay: 60ms;
+}
+
+/* --- 5. Micro-Interactions Khusus Perangkat Hover (Desktop/Trackpad) --- */
+.card-rice,
+.card-cash,
+.btn-emerald,
+.btn-amber {
+    transition:
+        transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+        background 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .card-rice:hover,
+    .card-cash:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 10px 24px -12px rgba(28, 25, 23, 0.16);
+    }
+
+    .btn-emerald:hover:not(:disabled),
+    .btn-amber:hover:not(:disabled) {
+        transform: translateY(-1px);
+    }
+
+    html.dark .card-rice:hover,
+    html.dark .card-cash:hover {
+        box-shadow: 0 12px 26px -12px rgba(0, 0, 0, 0.55);
+    }
+}
+
+/* --- 6. Fix Tambahan Dark Mode untuk Kelas Baru Batch 4B & Divider Tabel --- */
+html.dark .remas-orb-emerald {
+    background: radial-gradient(circle, rgba(16, 185, 129, 0.16) 0%, rgba(16, 185, 129, 0) 70%);
+}
+
+html.dark .remas-orb-amber {
+    background: radial-gradient(circle, rgba(245, 158, 11, 0.13) 0%, rgba(245, 158, 11, 0) 70%);
+}
+
+html.dark .bg-\[\#D1FAE5\],
+html.dark .hover\:bg-\[\#D1FAE5\]:hover {
+    background-color: rgba(6, 95, 70, 0.42);
+}
+
+html.dark .bg-\[\#FEF3C7\] {
+    background-color: rgba(180, 83, 9, 0.32);
+}
+
+html.dark .bg-\[\#E7E5E4\] {
+    background-color: #292524;
+}
+
+html.dark .ring-\[\#E7E5E4\] {
+    --tw-ring-color: #292524;
+}
+
+html.dark .border-\[\#065F46\]\/30 {
+    border-color: rgba(16, 185, 129, 0.45);
+}
+
+html.dark .text-\[\#D6D3D1\] {
+    color: #57534e;
+}
+
+html.dark .divide-\[\#E7E5E4\] > :not(:last-child),
+html.dark .divide-\[\#E7E5E4\] > :not([hidden]) ~ :not([hidden]) {
+    border-color: #292524;
+}
+
+html.dark .bg-black\/30 {
+    background-color: rgba(0, 0, 0, 0.55);
+}
+
+html.dark .bg-black\/45 {
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+/* --- 7. Aksesibilitas: Matikan Animasi Jika Pengguna Pilih Reduced Motion --- */
+@media (prefers-reduced-motion: reduce) {
+    .remas-orb-emerald,
+    .remas-orb-amber,
+    .bg-hero-remas::after,
+    .bg-hero-remas .hero-pattern-overlay,
+    .remas-live-dot::after,
+    .bg-hero-remas,
+    .card-rice,
+    .card-cash,
+    .remas-enter {
+        animation: none !important;
+    }
+
+    .card-rice,
+    .card-cash,
+    .btn-emerald,
+    .btn-amber {
+        transition: none !important;
+    }
+}
+
+/* --- 8. Cetak Kuitansi & Surat Bebas Efek Ambient/Animasi --- */
+@media print {
+    .remas-ambient-layer,
+    .bg-hero-remas::after,
+    .remas-live-dot::after {
+        display: none !important;
+    }
+
+    .bg-hero-remas,
+    .card-rice,
+    .card-cash,
+    .remas-enter {
+        animation: none !important;
+        transform: none !important;
+    }
+}

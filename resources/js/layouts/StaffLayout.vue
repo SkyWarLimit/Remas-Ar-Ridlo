@@ -85,7 +85,11 @@ const logout = () => {
 </script>
 
 <template>
-    <div class="bg-canvas-remas flex min-h-screen text-[#1C1917]">
+    <div class="bg-canvas-remas isolate flex min-h-screen overflow-x-clip text-[#1C1917]">
+        <div class="remas-ambient-layer no-print" aria-hidden="true">
+            <div class="remas-orb-emerald" />
+            <div class="remas-orb-amber" />
+        </div>
         <!-- Desktop Fixed Sidebar -->
         <aside class="no-print hidden w-60 shrink-0 flex-col border-r border-[#E7E5E4] bg-white lg:fixed lg:inset-y-0 lg:flex">
             <div class="flex h-16 items-center gap-2.5 border-b border-[#E7E5E4] px-5">
