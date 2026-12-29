@@ -1,29 +1,121 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { CalendarDays, HeartHandshake, Home, LogIn, Menu, X } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import {
+    CalendarClock,
+    CalendarDays,
+    CalendarRange,
+    ChevronDown,
+    HeartHandshake,
+    Home,
+    Info,
+    LogIn,
+    Menu,
+    Search,
+    Sparkles,
+    X,
+} from 'lucide-vue-next';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import BrandLogo from '@/components/remas/BrandLogo.vue';
 import FlashToast from '@/components/remas/FlashToast.vue';
 import OfflineBanner from '@/components/remas/OfflineBanner.vue';
 import ThemeToggle from '@/components/remas/ThemeToggle.vue';
-import BrandLogo from '@/components/remas/BrandLogo.vue';
 
-const branding = computed(() => (page.props.branding as Record<string, string | null> | undefined) ?? {});
+interface ActivePeriodSummary {
+    id: number;
+    name: string;
+    type: string | null;
+    type_label: string | null;
+}
+
 const page = usePage();
 const mobileMenuOpen = ref(false);
+const periodMenuOpen = ref(false);
+const periodDropdownRef = ref<HTMLElement | null>(null);
 
+const branding = computed(() => (page.props.branding as Record<string, string | null> | undefined) ?? {});
 const currentUser = computed(() => (page.props.auth as Record<string, any> | undefined)?.user ?? null);
+const activePeriod = computed(
+    () => (page.props.activePeriod as ActivePeriodSummary | null | undefined) ?? null,
+);
 const currentUrl = computed(() => page.url.split('?')[0]);
 
-const navLinks = [
+const orgName = computed(() => branding.value.organization_name || 'Remas Ar-Ridlo');
+const mosqueName = computed(() => branding.value.mosque_name || 'Masjid Ar-Ridlo');
+
+const mainNavLinks = [
     { label: 'Beranda', href: '/', icon: Home },
-    { label: 'Ajukan Zakat', href: '/ajukan-zakat', icon: HeartHandshake },
-    { label: 'Jadwal Takjil', href: '/jadwal-takjil', icon: CalendarDays },
+    { label: 'About', href: '/tentang', icon: Info },
+    { label: 'Jadwal Rutin', href: '/agenda-rutin', icon: CalendarClock },
+    { label: 'Event', href: '/kegiatan', icon: Sparkles },
 ];
+
+const periodLabel = computed(() => activePeriod.value?.type_label || 'Periode');
+
+const periodMenuLinks = computed(() => {
+    if (activePeriod.value?.type === 'ramadan') {
+        return [
+            {
+                label: 'Ajukan Zakat / Donasi',
+                desc: 'Form mandiri zakat fitrah, mal, fidyah, & infaq',
+                href: '/ajukan-zakat',
+                icon: HeartHandshake,
+            },
+            {
+                label: 'Jadwal Takjil',
+                desc: 'Kalender slot & daftar donatur takjil Ramadan',
+                href: '/jadwal-takjil',
+                icon: CalendarDays,
+            },
+            {
+                label: 'Cek Status Zakat',
+                desc: 'Pantau verifikasi dengan kode referensi & WA',
+                href: '/cek-zakat',
+                icon: Search,
+            },
+        ];
+    }
+
+    return [];
+});
 
 const isActive = (href: string) => {
     if (href === '/') return currentUrl.value === '/';
     return currentUrl.value.startsWith(href);
 };
+
+const isPeriodActive = computed(() =>
+    ['/ajukan-zakat', '/jadwal-takjil', '/cek-zakat'].some((prefix) =>
+        currentUrl.value.startsWith(prefix),
+    ),
+);
+
+const closePeriodMenu = () => {
+    periodMenuOpen.value = false;
+};
+
+const handleDocumentClick = (event: MouseEvent) => {
+    if (!periodMenuOpen.value) return;
+    if (periodDropdownRef.value && !periodDropdownRef.value.contains(event.target as Node)) {
+        periodMenuOpen.value = false;
+    }
+};
+
+const handleKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape') {
+        periodMenuOpen.value = false;
+        mobileMenuOpen.value = false;
+    }
+};
+
+onMounted(() => {
+    document.addEventListener('click', handleDocumentClick);
+    document.addEventListener('keydown', handleKeyDown);
+});
+
+onBeforeUnmount(() => {
+    document.removeEventListener('click', handleDocumentClick);
+    document.removeEventListener('keydown', handleKeyDown);
+});
 </script>
 
 <template>
@@ -31,21 +123,22 @@ const isActive = (href: string) => {
         <OfflineBanner />
 
         <header class="no-print sticky top-0 z-40 border-b border-[#E7E5E4]/80 bg-white/85 backdrop-blur-md">
-            <div class="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-                <Link href="/" class="flex items-center gap-2.5">
+            <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+                <Link href="/" class="flex shrink-0 items-center gap-2.5">
                     <BrandLogo variant="remas" size="md" />
                     <div class="leading-tight">
-                        <p class="text-sm font-bold text-[#1C1917]">{{ branding.organization_name || 'Remas Ar-Ridlo' }}</p>
-                        <p class="text-[11px] font-medium text-[#57534E]">{{ branding.mosque_name || 'Masjid Ar-Ridlo' }}</p>
+                        <p class="text-sm font-bold text-[#1C1917]">{{ orgName }}</p>
+                        <p class="text-[11px] font-medium text-[#57534E]">{{ mosqueName }}</p>
                     </div>
                 </Link>
 
-                <nav class="hidden items-center gap-1 md:flex">
+                <!-- Desktop Navigation -->
+                <nav class="hidden items-center gap-1 lg:flex">
                     <Link
-                        v-for="item in navLinks"
+                        v-for="item in mainNavLinks"
                         :key="item.href"
                         :href="item.href"
-                        class="rounded-xl px-3.5 py-2 text-sm font-semibold transition"
+                        class="rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition"
                         :class="
                             isActive(item.href)
                                 ? 'bg-[#ECFDF5] text-[#065F46]'
@@ -54,9 +147,113 @@ const isActive = (href: string) => {
                     >
                         {{ item.label }}
                     </Link>
+
+                    <!-- Dynamic Active Period Dropdown -->
+                    <div ref="periodDropdownRef" class="relative">
+                        <button
+                            type="button"
+                            class="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold whitespace-nowrap transition"
+                            :class="
+                                isPeriodActive || periodMenuOpen
+                                    ? 'bg-[#ECFDF5] text-[#065F46]'
+                                    : 'text-[#57534E] hover:bg-[#F5F5F4] hover:text-[#1C1917]'
+                            "
+                            :aria-expanded="periodMenuOpen"
+                            aria-haspopup="menu"
+                            @click.stop="periodMenuOpen = !periodMenuOpen"
+                        >
+                            <span
+                                class="h-2 w-2 rounded-full"
+                                :class="
+                                    activePeriod?.type === 'idul_adha'
+                                        ? 'bg-[#059669]'
+                                        : activePeriod
+                                          ? 'bg-[#D97706]'
+                                          : 'bg-[#78716C]'
+                                "
+                            />
+                            <span>{{ periodLabel }}</span>
+                            <ChevronDown
+                                class="h-4 w-4 transition-transform duration-150"
+                                :class="{ 'rotate-180': periodMenuOpen }"
+                            />
+                        </button>
+
+                        <Transition
+                            enter-active-class="transition duration-150 ease-out"
+                            enter-from-class="translate-y-1 opacity-0"
+                            enter-to-class="translate-y-0 opacity-100"
+                            leave-active-class="transition duration-100 ease-in"
+                            leave-from-class="translate-y-0 opacity-100"
+                            leave-to-class="translate-y-1 opacity-0"
+                        >
+                            <div
+                                v-if="periodMenuOpen"
+                                class="absolute right-0 mt-2 w-80 overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white p-2 shadow-lg"
+                                role="menu"
+                            >
+                                <div class="mb-1 rounded-xl bg-[#FAFAF9] px-3 py-2">
+                                    <p class="text-[10px] font-bold tracking-wider text-[#78716C] uppercase">
+                                        Periode Aktif
+                                    </p>
+                                    <p class="text-xs font-extrabold text-[#1C1917]">
+                                        {{ activePeriod?.name || 'Belum ada periode aktif' }}
+                                    </p>
+                                </div>
+
+                                <template v-if="periodMenuLinks.length > 0">
+                                    <Link
+                                        v-for="sub in periodMenuLinks"
+                                        :key="sub.href"
+                                        :href="sub.href"
+                                        class="flex items-start gap-3 rounded-xl px-3 py-2.5 transition"
+                                        :class="
+                                            isActive(sub.href)
+                                                ? 'bg-[#ECFDF5] text-[#065F46]'
+                                                : 'text-[#1C1917] hover:bg-[#F5F5F4]'
+                                        "
+                                        role="menuitem"
+                                        @click="closePeriodMenu"
+                                    >
+                                        <component
+                                            :is="sub.icon"
+                                            class="mt-0.5 h-4 w-4 shrink-0 text-[#065F46]"
+                                        />
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-bold leading-snug">{{ sub.label }}</p>
+                                            <p class="text-[11px] leading-snug text-[#57534E]">{{ sub.desc }}</p>
+                                        </div>
+                                    </Link>
+                                </template>
+
+                                <div
+                                    v-else-if="activePeriod?.type === 'idul_adha'"
+                                    class="space-y-2 px-3 py-2.5 text-xs text-[#57534E]"
+                                >
+                                    <p class="font-bold text-[#065F46]">Layanan Hewan Qurban</p>
+                                    <p class="leading-relaxed">
+                                        Menu &amp; papan rekap Qurban akan tersedia penuh pada pembaruan berikutnya.
+                                    </p>
+                                    <Link
+                                        href="/"
+                                        class="inline-flex items-center gap-1.5 font-bold text-[#065F46] hover:underline"
+                                        @click="closePeriodMenu"
+                                    >
+                                        <CalendarRange class="h-3.5 w-3.5" />
+                                        Lihat Beranda
+                                    </Link>
+                                </div>
+
+                                <p v-else class="px-3 py-2.5 text-xs text-[#57534E]">
+                                    Layanan musiman akan tampil otomatis saat panitia mengaktifkan periode.
+                                </p>
+                            </div>
+                        </Transition>
+                    </div>
                 </nav>
 
-                <div class="hidden items-center gap-2 md:flex">
+                <!-- Desktop Actions -->
+                <div class="hidden shrink-0 items-center gap-2 lg:flex">
                     <Link
                         v-if="currentUser"
                         href="/dashboard"
@@ -75,7 +272,8 @@ const isActive = (href: string) => {
                     <ThemeToggle />
                 </div>
 
-                <div class="flex items-center gap-2 md:hidden">
+                <!-- Mobile / Tablet Actions -->
+                <div class="flex items-center gap-2 lg:hidden">
                     <ThemeToggle />
                     <button
                         type="button"
@@ -89,10 +287,11 @@ const isActive = (href: string) => {
                 </div>
             </div>
 
-            <div v-if="mobileMenuOpen" class="border-t border-[#E7E5E4] bg-white px-4 py-3 md:hidden">
+            <!-- Mobile / Tablet Drawer -->
+            <div v-if="mobileMenuOpen" class="border-t border-[#E7E5E4] bg-white px-4 py-3 lg:hidden">
                 <nav class="flex flex-col gap-1">
                     <Link
-                        v-for="item in navLinks"
+                        v-for="item in mainNavLinks"
                         :key="item.href"
                         :href="item.href"
                         class="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-semibold"
@@ -102,6 +301,35 @@ const isActive = (href: string) => {
                         <component :is="item.icon" class="h-4 w-4" />
                         {{ item.label }}
                     </Link>
+
+                    <div class="mt-2 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-2">
+                        <p class="px-2 pb-1 text-[10px] font-bold tracking-wider text-[#78716C] uppercase">
+                            Periode Aktif: {{ activePeriod?.name || 'Belum ada' }}
+                        </p>
+
+                        <template v-if="periodMenuLinks.length > 0">
+                            <Link
+                                v-for="sub in periodMenuLinks"
+                                :key="sub.href"
+                                :href="sub.href"
+                                class="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm font-semibold"
+                                :class="
+                                    isActive(sub.href) ? 'bg-[#ECFDF5] text-[#065F46]' : 'text-[#1C1917]'
+                                "
+                                @click="mobileMenuOpen = false"
+                            >
+                                <component :is="sub.icon" class="h-4 w-4 text-[#065F46]" />
+                                {{ sub.label }}
+                            </Link>
+                        </template>
+                        <p v-else-if="activePeriod?.type === 'idul_adha'" class="px-2 py-1.5 text-xs text-[#57534E]">
+                            Layanan Qurban segera tersedia di pembaruan berikutnya.
+                        </p>
+                        <p v-else class="px-2 py-1.5 text-xs text-[#57534E]">
+                            Belum ada layanan periode aktif.
+                        </p>
+                    </div>
+
                     <div class="my-1 border-t border-[#E7E5E4]" />
                     <Link
                         :href="currentUser ? '/dashboard' : '/login'"
@@ -122,9 +350,22 @@ const isActive = (href: string) => {
         </main>
 
         <footer class="no-print border-t border-[#E7E5E4]/80 bg-white/60">
-            <div class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 py-5 text-xs text-[#57534E] sm:flex-row sm:px-6 lg:px-8">
-                <p class="font-medium">Remaja Masjid Ar-Ridlo • Portal Layanan &amp; Transparansi Zakat</p>
-                <p>Data publik disamarkan demi privasi jamaah</p>
+            <div
+                class="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-5 text-xs text-[#57534E] sm:flex-row sm:px-6 lg:px-8"
+            >
+                <p class="font-medium">{{ orgName }} • Portal Layanan &amp; Informasi {{ mosqueName }}</p>
+                <div class="flex flex-wrap items-center justify-center gap-4">
+                    <Link href="/tentang" class="hover:text-[#065F46]">About</Link>
+                    <Link href="/agenda-rutin" class="hover:text-[#065F46]">Jadwal Rutin</Link>
+                    <Link href="/kegiatan" class="hover:text-[#065F46]">Event</Link>
+                    <Link
+                        v-if="activePeriod?.type === 'ramadan'"
+                        href="/cek-zakat"
+                        class="hover:text-[#065F46]"
+                    >
+                        Cek Zakat
+                    </Link>
+                </div>
             </div>
         </footer>
 

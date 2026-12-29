@@ -19,6 +19,7 @@ use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Inertia\Inertia;
@@ -304,6 +305,210 @@ class PublicPortalController extends Controller
                 'wa_committee_url' => $this->buildCommitteeWaUrl($orgProfile, $displayCode),
             ],
             'orgProfile' => $orgProfile,
+        ]);
+    }
+
+    public function about(): Response
+    {
+        $about = Cache::rememberForever(AppSettingController::ABOUT_CACHE_KEY, function (): array {
+            $value = AppSetting::query()->where('key', 'about_page')->value('value');
+
+            return is_array($value) ? $value : [];
+        });
+
+        $orgProfile = AppSetting::query()->where('key', 'org_profile')->value('value') ?? [];
+
+        return Inertia::render('Public/About', [
+            'about' => [
+                'headline' => $about['headline'] ?? null,
+                'history' => $about['history'] ?? null,
+                'vision' => $about['vision'] ?? null,
+                'mission' => $about['mission'] ?? null,
+                'officers' => is_array($about['officers'] ?? null) ? array_values($about['officers']) : [],
+                'maps_url' => $about['maps_url'] ?? null,
+                'social_instagram' => $about['social_instagram'] ?? null,
+                'email' => $about['email'] ?? null,
+            ],
+            'orgProfile' => [
+                'organization_name' => $orgProfile['organization_name'] ?? 'Remas Ar-Ridlo',
+                'mosque_name' => $orgProfile['mosque_name'] ?? 'Masjid Ar-Ridlo',
+                'address' => $orgProfile['address'] ?? null,
+                'whatsapp_committee' => $orgProfile['whatsapp_committee'] ?? null,
+            ],
+        ]);
+    }
+
+    public function routineSchedules(Request $request): Response
+    {
+        $scheduleType = $request->string('schedule_type')->trim()->toString();
+        $allowedTypes = ['pengajian_ahad_subuh', 'pengajian_ahad_maghrib', 'khotib_jumat'];
+        if (! in_array($scheduleType, $allowedTypes, true)) {
+            $scheduleType = '';
+        }
+
+        $timeFilter = $request->string('time')->trim()->toString();
+        if (! in_array($timeFilter, ['upcoming', 'past', 'all'], true)) {
+            $timeFilter = 'upcoming';
+        }
+
+        $search = $request->string('search')->trim()->toString();
+
+        $query = RoutineSchedule::query()
+            ->select([
+                'id',
+                'schedule_type',
+                'event_date',
+                'start_time',
+                'speaker_name',
+                'imam_name',
+                'muadzin_name',
+                'topic',
+                'location',
+                'poster_path',
+                'note',
+                'status',
+            ])
+            ->whereIn('status', ['published', 'cancelled'])
+            ->when($scheduleType !== '', fn ($q) => $q->where('schedule_type', $scheduleType))
+            ->when($search !== '', function ($q) use ($search): void {
+                $pattern = '%'.mb_strtolower($search).'%';
+                $q->where(function ($sub) use ($pattern): void {
+                    $sub->whereRaw("LOWER(COALESCE(speaker_name, '')) LIKE ?", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(imam_name, '')) LIKE ?", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(muadzin_name, '')) LIKE ?", [$pattern])
+                        ->orWhereRaw("LOWER(COALESCE(topic, '')) LIKE ?", [$pattern]);
+                });
+            });
+
+        if ($timeFilter === 'upcoming') {
+            $query->whereDate('event_date', '>=', today())
+                ->orderBy('event_date')
+                ->orderBy('start_time');
+        } elseif ($timeFilter === 'past') {
+            $query->whereDate('event_date', '<', today())
+                ->orderByDesc('event_date');
+        } else {
+            $query->orderByDesc('event_date');
+        }
+
+        return Inertia::render('Public/RoutineSchedules', [
+            'schedules' => $query->paginate(12)->withQueryString(),
+            'filters' => [
+                'schedule_type' => $scheduleType,
+                'time' => $timeFilter,
+                'search' => $search,
+            ],
+        ]);
+    }
+
+    public function events(Request $request): Response
+    {
+        $category = $request->string('event_category')->trim()->toString();
+        $allowedCategories = ['ramadan', 'idul_adha', 'maulid', 'isra_miraj', 'umum'];
+        if (! in_array($category, $allowedCategories, true)) {
+            $category = '';
+        }
+
+        $tab = $request->string('tab')->trim()->toString();
+        if (! in_array($tab, ['active', 'completed', 'all'], true)) {
+            $tab = 'active';
+        }
+
+        $search = $request->string('search')->trim()->toString();
+
+        $query = Event::query()
+            ->select([
+                'id',
+                'period_id',
+                'title',
+                'slug',
+                'event_category',
+                'description',
+                'start_date',
+                'end_date',
+                'location',
+                'poster_path',
+                'status',
+            ])
+            ->with('period:id,name')
+            ->withCount('sessions')
+            ->when($category !== '', fn ($q) => $q->where('event_category', $category))
+            ->when($search !== '', function ($q) use ($search): void {
+                $pattern = '%'.mb_strtolower($search).'%';
+                $q->whereRaw('LOWER(title) LIKE ?', [$pattern]);
+            });
+
+        if ($tab === 'completed') {
+            $query->where('status', 'completed')->orderByDesc('start_date');
+        } elseif ($tab === 'all') {
+            $query->whereIn('status', ['published', 'completed', 'cancelled'])
+                ->orderByRaw("CASE WHEN status = 'published' THEN 0 WHEN status = 'cancelled' THEN 1 ELSE 2 END")
+                ->orderByDesc('start_date');
+        } else {
+            $query->whereIn('status', ['published', 'cancelled'])
+                ->orderByRaw("CASE WHEN status = 'published' THEN 0 ELSE 1 END")
+                ->orderByDesc('start_date');
+        }
+
+        return Inertia::render('Public/Events', [
+            'events' => $query->paginate(12)->withQueryString(),
+            'filters' => [
+                'event_category' => $category,
+                'tab' => $tab,
+                'search' => $search,
+            ],
+        ]);
+    }
+
+    public function eventShow(Event $event): Response
+    {
+        if (! in_array($event->status, ['published', 'completed', 'cancelled'], true)) {
+            abort(404);
+        }
+
+        $event->load([
+            'period:id,name',
+            'sessions' => fn ($q) => $q
+                ->select([
+                    'id',
+                    'event_id',
+                    'title',
+                    'session_date',
+                    'start_time',
+                    'end_time',
+                    'location',
+                    'speaker_name',
+                    'description',
+                    'sort_order',
+                ])
+                ->orderBy('sort_order')
+                ->orderBy('session_date')
+                ->orderBy('start_time'),
+        ]);
+
+        return Inertia::render('Public/EventShow', [
+            'event' => [
+                'title' => $event->title,
+                'slug' => $event->slug,
+                'event_category' => $event->event_category,
+                'description' => $event->description,
+                'start_date' => $event->start_date?->toDateString(),
+                'end_date' => $event->end_date?->toDateString(),
+                'location' => $event->location,
+                'poster_path' => $event->poster_path,
+                'status' => $event->status,
+                'period_name' => $event->period?->name,
+                'sessions' => $event->sessions->map(fn ($session): array => [
+                    'id' => $session->id,
+                    'title' => $session->title,
+                    'session_date' => $session->session_date?->toDateString(),
+                    'start_time' => $session->start_time,
+                    'end_time' => $session->end_time,
+                    'location' => $session->location,
+                    'speaker_name' => $session->speaker_name,
+                    'description' => $session->description,
+                ])->values()->all(),
+            ],
         ]);
     }
 

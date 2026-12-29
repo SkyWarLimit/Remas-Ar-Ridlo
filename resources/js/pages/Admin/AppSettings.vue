@@ -1,6 +1,17 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
-import { ImagePlus, QrCode, Save, Settings, Trash2, Upload, X, ZoomIn } from 'lucide-vue-next';
+import {
+    ImagePlus,
+    Info,
+    Plus,
+    QrCode,
+    Save,
+    Settings,
+    Trash2,
+    Upload,
+    X,
+    ZoomIn,
+} from 'lucide-vue-next';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import LogoSettingsCard from '@/components/remas/LogoSettingsCard.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
@@ -26,6 +37,7 @@ const orgProfileSettingId = computed(
 
 const keyTitles: Record<string, string> = {
     org_profile: 'Profil Organisasi & Masjid',
+    about_page: 'Konten Halaman About (/tentang)',
     letter_format: 'Format Penomoran Surat',
     public_board: 'Papan Rekap Zakat Live',
     self_service: 'Layanan Mandiri Warga',
@@ -52,6 +64,20 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
         } else if (s.key === 'payment_qris') {
             cloned.qris_label = cloned.qris_label ?? '';
             cloned.bank_account_info = cloned.bank_account_info ?? '';
+        } else if (s.key === 'about_page') {
+            cloned.headline = cloned.headline ?? '';
+            cloned.history = cloned.history ?? '';
+            cloned.vision = cloned.vision ?? '';
+            cloned.mission = cloned.mission ?? '';
+            cloned.maps_url = cloned.maps_url ?? '';
+            cloned.social_instagram = cloned.social_instagram ?? '';
+            cloned.email = cloned.email ?? '';
+            cloned.officers = Array.isArray(cloned.officers)
+                ? cloned.officers.map((o: any) => ({
+                      role: String(o?.role ?? ''),
+                      name: String(o?.name ?? ''),
+                  }))
+                : [];
         }
 
         drafts[s.id] = cloned;
@@ -69,6 +95,18 @@ watch(
     { deep: true },
 );
 
+const addOfficer = (settingId: number) => {
+    if (!Array.isArray(drafts[settingId].officers)) {
+        drafts[settingId].officers = [];
+    }
+    if (drafts[settingId].officers.length >= 20) return;
+    drafts[settingId].officers.push({ role: '', name: '' });
+};
+
+const removeOfficer = (settingId: number, idx: number) => {
+    drafts[settingId].officers.splice(idx, 1);
+};
+
 const saveSetting = (setting: AppSettingItem) => {
     localErrors[setting.id] = '';
     let payloadValue = JSON.parse(JSON.stringify(drafts[setting.id]));
@@ -77,6 +115,26 @@ const saveSetting = (setting: AppSettingItem) => {
         payloadValue = {
             qris_label: String(payloadValue.qris_label ?? '').trim() || null,
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
+        };
+    } else if (setting.key === 'about_page') {
+        const cleanedOfficers = Array.isArray(payloadValue.officers)
+            ? payloadValue.officers
+                  .map((o: any) => ({
+                      role: String(o?.role ?? '').trim(),
+                      name: String(o?.name ?? '').trim(),
+                  }))
+                  .filter((o: { role: string; name: string }) => o.role !== '' || o.name !== '')
+            : [];
+
+        payloadValue = {
+            headline: String(payloadValue.headline ?? '').trim() || null,
+            history: String(payloadValue.history ?? '').trim() || null,
+            vision: String(payloadValue.vision ?? '').trim() || null,
+            mission: String(payloadValue.mission ?? '').trim() || null,
+            officers: cleanedOfficers,
+            maps_url: String(payloadValue.maps_url ?? '').trim() || null,
+            social_instagram: String(payloadValue.social_instagram ?? '').trim() || null,
+            email: String(payloadValue.email ?? '').trim() || null,
         };
     } else if (!keyTitles[setting.key]) {
         try {
@@ -179,13 +237,14 @@ onBeforeUnmount(() => {
                     v-for="setting in settings"
                     :key="setting.id"
                     class="flex flex-col justify-between gap-5 rounded-2xl border border-[#E7E5E4] bg-white p-5"
-                    :class="setting.key === 'payment_qris' ? 'lg:col-span-2' : ''"
+                    :class="setting.key === 'payment_qris' || setting.key === 'about_page' ? 'lg:col-span-2' : ''"
                 >
                     <div class="space-y-4">
                         <div class="flex items-start justify-between gap-3 border-b border-[#E7E5E4] pb-3">
                             <div>
                                 <div class="flex items-center gap-2">
                                     <QrCode v-if="setting.key === 'payment_qris'" class="h-4 w-4 text-[#065F46]" />
+                                    <Info v-else-if="setting.key === 'about_page'" class="h-4 w-4 text-[#065F46]" />
                                     <Settings v-else class="h-4 w-4 text-[#065F46]" />
                                     <h3 class="text-base font-extrabold text-[#1C1917]">
                                         {{ keyTitles[setting.key] ?? setting.key }}
@@ -217,6 +276,141 @@ onBeforeUnmount(() => {
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">No. WhatsApp Panitia</label>
                                 <input v-model="drafts[setting.id].whatsapp_committee" type="text" placeholder="6281234567890" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums" />
+                            </div>
+                        </div>
+
+                        <!-- about_page -->
+                        <div v-else-if="setting.key === 'about_page'" class="space-y-4">
+                            <div class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs text-[#065F46]">
+                                Nama organisasi, nama masjid, alamat, nomor WhatsApp panitia, dan logo otomatis diambil dari kartu <strong>Profil Organisasi &amp; Logo</strong> di atas.
+                            </div>
+
+                            <div class="grid gap-4 md:grid-cols-2">
+                                <div class="space-y-3">
+                                    <div>
+                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Judul / Headline Halaman</label>
+                                        <input
+                                            v-model="drafts[setting.id].headline"
+                                            type="text"
+                                            maxlength="160"
+                                            placeholder="Contoh: Bersama Memakmurkan Masjid & Umat"
+                                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Deskripsi / Sejarah Singkat</label>
+                                        <textarea
+                                            v-model="drafts[setting.id].history"
+                                            rows="5"
+                                            placeholder="Ceritakan profil singkat, sejarah berdiri, dan peran Remas / Masjid..."
+                                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Visi</label>
+                                        <textarea
+                                            v-model="drafts[setting.id].vision"
+                                            rows="3"
+                                            placeholder="Visi utama Remas / Masjid..."
+                                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div class="space-y-3">
+                                    <div>
+                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Misi (1 baris = 1 poin)</label>
+                                        <textarea
+                                            v-model="drafts[setting.id].mission"
+                                            rows="5"
+                                            placeholder="Menyelenggarakan kajian rutin mingguan&#10;Mengelola zakat & donasi secara transparan&#10;Membina generasi muda masjid"
+                                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Link Google Maps (opsional)</label>
+                                        <input
+                                            v-model="drafts[setting.id].maps_url"
+                                            type="url"
+                                            placeholder="https://maps.app.goo.gl/..."
+                                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                        />
+                                    </div>
+                                    <div class="grid gap-3 sm:grid-cols-2">
+                                        <div>
+                                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Instagram (opsional)</label>
+                                            <input
+                                                v-model="drafts[setting.id].social_instagram"
+                                                type="text"
+                                                placeholder="@remasarridlo"
+                                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Email Kontak (opsional)</label>
+                                            <input
+                                                v-model="drafts[setting.id].email"
+                                                type="email"
+                                                placeholder="remas@masjidarridlo.id"
+                                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Struktur Pengurus Inti -->
+                            <div class="space-y-2.5 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div>
+                                        <p class="text-sm font-bold text-[#1C1917]">Susunan Pengurus Inti (opsional)</p>
+                                        <p class="text-[11px] text-[#57534E]">Maksimal 20 baris. Ditampilkan di halaman /tentang.</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        :disabled="(drafts[setting.id].officers?.length ?? 0) >= 20"
+                                        class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3 text-xs font-bold text-[#065F46] disabled:opacity-50"
+                                        @click="addOfficer(setting.id)"
+                                    >
+                                        <Plus class="h-3.5 w-3.5" /> Tambah Pengurus
+                                    </button>
+                                </div>
+
+                                <p
+                                    v-if="!drafts[setting.id].officers || drafts[setting.id].officers.length === 0"
+                                    class="text-xs italic text-[#78716C]"
+                                >
+                                    Belum ada daftar pengurus yang ditambahkan.
+                                </p>
+
+                                <div
+                                    v-for="(officer, idx) in drafts[setting.id].officers"
+                                    :key="idx"
+                                    class="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]"
+                                >
+                                    <input
+                                        v-model="officer.role"
+                                        type="text"
+                                        maxlength="80"
+                                        placeholder="Jabatan (mis. Ketua Remas)"
+                                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
+                                    />
+                                    <input
+                                        v-model="officer.name"
+                                        type="text"
+                                        maxlength="120"
+                                        placeholder="Nama lengkap"
+                                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
+                                    />
+                                    <button
+                                        type="button"
+                                        class="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 text-[#B91C1C]"
+                                        aria-label="Hapus baris pengurus"
+                                        @click="removeOfficer(setting.id, Number(idx))"
+                                    >
+                                        <Trash2 class="h-4 w-4" />
+                                    </button>
+                                </div>
                             </div>
                         </div>
 

@@ -2,6 +2,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     CalendarClock,
+    ExternalLink,
     Image as ImageIcon,
     MapPin,
     Pencil,
@@ -158,6 +159,8 @@ const onPosterChange = (e: Event) => {
 };
 
 const submitForm = () => {
+    form.transform((data) => data);
+
     if (!editingItem.value) {
         form.post('/jadwal-rutin', {
             forceFormData: true,
@@ -178,6 +181,9 @@ const submitForm = () => {
             onSuccess: () => {
                 modalOpen.value = false;
                 if (posterInputRef.value) posterInputRef.value.value = '';
+            },
+            onFinish: () => {
+                form.transform((data) => data);
             },
         });
     } else {
@@ -229,15 +235,24 @@ const cleanPageLabel = (label: string) => {
                         Pengajian Ahad Subuh, Pengajian Ahad Maghrib, dan Khotib Jumat.
                     </p>
                 </div>
-                <button
-                    v-if="canCreate"
-                    type="button"
-                    class="btn-emerald inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-bold shadow-sm"
-                    @click="openCreate"
-                >
-                    <Plus class="h-4 w-4" />
-                    Tambah Jadwal
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-4 text-sm font-semibold text-[#57534E] transition hover:text-[#065F46]"
+                    >
+                        <ExternalLink class="h-4 w-4" />
+                        Halaman Publik
+                    </Link>
+                    <button
+                        v-if="canCreate"
+                        type="button"
+                        class="btn-emerald inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-bold shadow-sm"
+                        @click="openCreate"
+                    >
+                        <Plus class="h-4 w-4" />
+                        Tambah Jadwal
+                    </button>
+                </div>
             </div>
 
             <!-- Filters -->

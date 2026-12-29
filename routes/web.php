@@ -20,6 +20,11 @@ Route::get('/papan-zakat/data', [PublicPortalController::class, 'boardData'])
     ->middleware('throttle:30,1')
     ->name('public.board.data');
 
+Route::get('/tentang', [PublicPortalController::class, 'about'])->name('public.about');
+Route::get('/agenda-rutin', [PublicPortalController::class, 'routineSchedules'])->name('public.schedules.index');
+Route::get('/kegiatan', [PublicPortalController::class, 'events'])->name('public.events.index');
+Route::get('/kegiatan/{event:slug}', [PublicPortalController::class, 'eventShow'])->name('public.events.show');
+
 Route::get('/ajukan-zakat', [PublicPortalController::class, 'createZakat'])->name('public.zakat.create');
 Route::post('/ajukan-zakat', [PublicPortalController::class, 'storeZakat'])
     ->middleware('throttle:10,1')

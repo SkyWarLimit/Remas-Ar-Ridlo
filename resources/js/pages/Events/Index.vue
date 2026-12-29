@@ -2,6 +2,7 @@
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import {
     CalendarDays,
+    ExternalLink,
     Eye,
     Image as ImageIcon,
     Layers,
@@ -187,6 +188,7 @@ const cleanPageLabel = (label: string) => {
         <Head title="Event & Hari Besar — Remas Ar-Ridlo" />
 
         <div class="space-y-5">
+            <!-- Header -->
             <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
                     <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">Event &amp; Hari Besar</h2>
@@ -194,15 +196,24 @@ const cleanPageLabel = (label: string) => {
                         Kelola agenda hari besar Islam beserta rundown sesi kegiatan.
                     </p>
                 </div>
-                <button
-                    v-if="canCreate"
-                    type="button"
-                    class="btn-emerald inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-bold shadow-sm"
-                    @click="openCreate"
-                >
-                    <Plus class="h-4 w-4" />
-                    Buat Event Baru
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-4 text-sm font-semibold text-[#57534E] transition hover:text-[#065F46]"
+                    >
+                        <ExternalLink class="h-4 w-4" />
+                        Halaman Publik
+                    </Link>
+                    <button
+                        v-if="canCreate"
+                        type="button"
+                        class="btn-emerald inline-flex min-h-11 w-fit items-center gap-2 rounded-xl px-4 text-sm font-bold shadow-sm"
+                        @click="openCreate"
+                    >
+                        <Plus class="h-4 w-4" />
+                        Buat Event Baru
+                    </button>
+                </div>
             </div>
 
             <!-- Filter Bar -->
@@ -350,6 +361,14 @@ const cleanPageLabel = (label: string) => {
                                 >
                                     <Trash2 class="h-3.5 w-3.5" />
                                 </button>
+                                <Link
+                                    v-if="['published', 'completed', 'cancelled'].includes(item.status)"
+                                    :href="`/kegiatan/${item.slug}`"
+                                    class="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#E7E5E4] bg-white px-2.5 text-xs font-semibold text-[#57534E] hover:text-[#065F46]"
+                                    title="Lihat halaman publik"
+                                >
+                                    <ExternalLink class="h-3.5 w-3.5" />
+                                </Link>
                                 <Link
                                     :href="`/event/${item.id}`"
                                     class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-xs font-bold text-[#1C1917] hover:bg-[#F5F5F4]"

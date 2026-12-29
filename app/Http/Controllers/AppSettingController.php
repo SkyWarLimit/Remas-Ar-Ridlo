@@ -9,6 +9,7 @@ use App\Services\TakjilService;
 use App\Services\ZakatService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -19,6 +20,8 @@ use Throwable;
 
 class AppSettingController extends Controller
 {
+    public const ABOUT_CACHE_KEY = 'public.about_page';
+
     public function __construct(
         private readonly ActivityLogService $activityLog,
         private readonly ZakatService $zakatService,
@@ -38,6 +41,23 @@ class AppSettingController extends Controller
                     'bank_account_info' => null,
                 ],
                 'description' => 'Foto QRIS statis dan informasi rekening cadangan untuk zakat/donasi mandiri.',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
+            ['key' => 'about_page'],
+            [
+                'value' => [
+                    'headline' => null,
+                    'history' => null,
+                    'vision' => null,
+                    'mission' => null,
+                    'officers' => [],
+                    'maps_url' => null,
+                    'social_instagram' => null,
+                    'email' => null,
+                ],
+                'description' => 'Konten halaman publik Tentang (/tentang): sejarah, visi, misi, pengurus inti, dan kontak tambahan.',
             ]
         );
 
@@ -91,6 +111,19 @@ class AppSettingController extends Controller
                 'value.qris_label' => ['nullable', 'string', 'max:120'],
                 'value.bank_account_info' => ['nullable', 'string', 'max:500'],
             ],
+            'about_page' => [
+                'value' => ['required', 'array'],
+                'value.headline' => ['nullable', 'string', 'max:160'],
+                'value.history' => ['nullable', 'string', 'max:4000'],
+                'value.vision' => ['nullable', 'string', 'max:1000'],
+                'value.mission' => ['nullable', 'string', 'max:2500'],
+                'value.officers' => ['nullable', 'array', 'max:20'],
+                'value.officers.*.role' => ['required_with:value.officers', 'string', 'max:80'],
+                'value.officers.*.name' => ['required_with:value.officers', 'string', 'max:120'],
+                'value.maps_url' => ['nullable', 'string', 'max:500', 'url:http,https'],
+                'value.social_instagram' => ['nullable', 'string', 'max:120'],
+                'value.email' => ['nullable', 'email', 'max:120'],
+            ],
             default => [
                 'value' => ['required', 'array'],
             ],
@@ -98,6 +131,10 @@ class AppSettingController extends Controller
 
         $validated = $request->validate($rules, [
             'value.template.regex' => 'Template nomor surat wajib menyertakan penanda {seq}.',
+            'value.maps_url.url' => 'Link Google Maps harus berupa URL http:// atau https:// yang valid.',
+            'value.email.email' => 'Format email kontak tidak valid.',
+            'value.officers.*.role.required_with' => 'Jabatan pengurus wajib diisi.',
+            'value.officers.*.name.required_with' => 'Nama pengurus wajib diisi.',
         ]);
 
         $current = is_array($appSetting->value) ? $appSetting->value : [];
@@ -116,6 +153,28 @@ class AppSettingController extends Controller
                 : (bool) ($current['zakat_rice_enabled'] ?? true);
         } elseif ($appSetting->key === 'payment_qris') {
             $newValue['qris_image_path'] = $current['qris_image_path'] ?? null;
+        } elseif ($appSetting->key === 'about_page') {
+            $trimOrNull = fn (mixed $v): ?string => (is_string($v) && trim($v) !== '') ? trim($v) : null;
+
+            $officers = collect($newValue['officers'] ?? [])
+                ->map(fn ($item): array => [
+                    'role' => trim((string) ($item['role'] ?? '')),
+                    'name' => trim((string) ($item['name'] ?? '')),
+                ])
+                ->filter(fn (array $item): bool => $item['role'] !== '' && $item['name'] !== '')
+                ->values()
+                ->all();
+
+            $newValue = [
+                'headline' => $trimOrNull($newValue['headline'] ?? null),
+                'history' => $trimOrNull($newValue['history'] ?? null),
+                'vision' => $trimOrNull($newValue['vision'] ?? null),
+                'mission' => $trimOrNull($newValue['mission'] ?? null),
+                'officers' => $officers,
+                'maps_url' => $trimOrNull($newValue['maps_url'] ?? null),
+                'social_instagram' => $trimOrNull($newValue['social_instagram'] ?? null),
+                'email' => $trimOrNull($newValue['email'] ?? null),
+            ];
         }
 
         DB::transaction(function () use ($appSetting, $newValue, $request): void {
@@ -137,6 +196,10 @@ class AppSettingController extends Controller
 
         if ($appSetting->key === 'org_profile') {
             AppSetting::forgetBrandingCache();
+        }
+
+        if ($appSetting->key === 'about_page') {
+            Cache::forget(self::ABOUT_CACHE_KEY);
         }
 
         if ($appSetting->key === 'public_board') {

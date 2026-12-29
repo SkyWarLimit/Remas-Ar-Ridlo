@@ -3,41 +3,22 @@
 namespace App\Http\Middleware;
 
 use App\Enums\VerificationStatus;
+use App\Models\AppSetting;
 use App\Models\Period;
 use App\Models\TakjilDonation;
 use App\Models\ZakatTransaction;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
-use App\Models\AppSetting; // <-- tambahkan baris ini
 
 class HandleInertiaRequests extends Middleware
 {
-    /**
-     * The root template that's loaded on the first page visit.
-     *
-     * @see https://inertiajs.com/server-side-setup#root-template
-     *
-     * @var string
-     */
     protected $rootView = 'app';
 
-    /**
-     * Determines the current asset version.
-     *
-     * @see https://inertiajs.com/asset-versioning
-     */
     public function version(Request $request): ?string
     {
         return parent::version($request);
     }
 
-    /**
-     * Define the props that are shared by default.
-     *
-     * @see https://inertiajs.com/shared-data
-     *
-     * @return array<string, mixed>
-     */
     public function share(Request $request): array
     {
         return [
@@ -54,6 +35,38 @@ class HandleInertiaRequests extends Middleware
             ],
             'navCounts' => fn () => $this->pendingNavCounts($request),
             'branding' => fn () => AppSetting::branding(),
+            'activePeriod' => fn () => $this->activePeriodSummary($request),
+        ];
+    }
+
+    private function resolveActivePeriod(Request $request): ?Period
+    {
+        if (! $request->attributes->get('_remas_active_period_resolved', false)) {
+            $period = Period::query()
+                ->where('is_active', true)
+                ->orderByDesc('id')
+                ->first(['id', 'name', 'type']);
+
+            $request->attributes->set('_remas_active_period', $period);
+            $request->attributes->set('_remas_active_period_resolved', true);
+        }
+
+        return $request->attributes->get('_remas_active_period');
+    }
+
+    private function activePeriodSummary(Request $request): ?array
+    {
+        $period = $this->resolveActivePeriod($request);
+
+        if (! $period) {
+            return null;
+        }
+
+        return [
+            'id' => $period->id,
+            'name' => $period->name,
+            'type' => $period->type?->value,
+            'type_label' => $period->type?->label(),
         ];
     }
 
@@ -63,7 +76,7 @@ class HandleInertiaRequests extends Middleware
             return ['zakat_pending' => 0, 'takjil_pending' => 0];
         }
 
-        $activePeriodId = Period::query()->where('is_active', true)->orderByDesc('id')->value('id');
+        $activePeriodId = $this->resolveActivePeriod($request)?->id;
         if (! $activePeriodId) {
             return ['zakat_pending' => 0, 'takjil_pending' => 0];
         }
