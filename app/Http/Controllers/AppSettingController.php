@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AppSetting;
 use App\Models\Period;
 use App\Services\ActivityLogService;
+use App\Services\QurbanService;
 use App\Services\TakjilService;
 use App\Services\ZakatService;
 use Illuminate\Http\RedirectResponse;
@@ -25,7 +26,8 @@ class AppSettingController extends Controller
     public function __construct(
         private readonly ActivityLogService $activityLog,
         private readonly ZakatService $zakatService,
-        private readonly TakjilService $takjilService
+        private readonly TakjilService $takjilService,
+        private readonly QurbanService $qurbanService
     ) {}
 
     public function index(): Response
@@ -58,6 +60,17 @@ class AppSettingController extends Controller
                     'email' => null,
                 ],
                 'description' => 'Konten halaman publik Tentang (/tentang): sejarah, visi, misi, pengurus inti, dan kontak tambahan.',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
+            ['key' => 'qurban_access'],
+            [
+                'value' => [
+                    'allow_operator' => false,
+                    'allow_pengawas' => false,
+                ],
+                'description' => 'Hak akses modul Qurban untuk role Operator dan Pengawas (bawaannya khusus System Admin).',
             ]
         );
 
@@ -99,6 +112,7 @@ class AppSettingController extends Controller
                 'value.enabled' => ['required', 'boolean'],
                 'value.cache_ttl_seconds' => ['required', 'integer', 'between:5,300'],
                 'value.show_muzakki_list' => ['sometimes', 'boolean'],
+                'value.show_qurban_list' => ['sometimes', 'boolean'],
             ],
             'self_service' => [
                 'value' => ['required', 'array'],
@@ -124,6 +138,11 @@ class AppSettingController extends Controller
                 'value.social_instagram' => ['nullable', 'string', 'max:120'],
                 'value.email' => ['nullable', 'email', 'max:120'],
             ],
+            'qurban_access' => [
+                'value' => ['required', 'array'],
+                'value.allow_operator' => ['required', 'boolean'],
+                'value.allow_pengawas' => ['required', 'boolean'],
+            ],
             default => [
                 'value' => ['required', 'array'],
             ],
@@ -147,12 +166,20 @@ class AppSettingController extends Controller
             $newValue['show_muzakki_list'] = array_key_exists('show_muzakki_list', $newValue)
                 ? (bool) $newValue['show_muzakki_list']
                 : (bool) ($current['show_muzakki_list'] ?? true);
+            $newValue['show_qurban_list'] = array_key_exists('show_qurban_list', $newValue)
+                ? (bool) $newValue['show_qurban_list']
+                : (bool) ($current['show_qurban_list'] ?? true);
         } elseif ($appSetting->key === 'self_service') {
             $newValue['zakat_rice_enabled'] = array_key_exists('zakat_rice_enabled', $newValue)
                 ? (bool) $newValue['zakat_rice_enabled']
                 : (bool) ($current['zakat_rice_enabled'] ?? true);
         } elseif ($appSetting->key === 'payment_qris') {
             $newValue['qris_image_path'] = $current['qris_image_path'] ?? null;
+        } elseif ($appSetting->key === 'qurban_access') {
+            $newValue = [
+                'allow_operator' => (bool) ($newValue['allow_operator'] ?? false),
+                'allow_pengawas' => (bool) ($newValue['allow_pengawas'] ?? false),
+            ];
         } elseif ($appSetting->key === 'about_page') {
             $trimOrNull = fn (mixed $v): ?string => (is_string($v) && trim($v) !== '') ? trim($v) : null;
 
@@ -202,10 +229,15 @@ class AppSettingController extends Controller
             Cache::forget(self::ABOUT_CACHE_KEY);
         }
 
+        if ($appSetting->key === 'qurban_access') {
+            $this->qurbanService->forgetAccessCache();
+        }
+
         if ($appSetting->key === 'public_board') {
             Period::query()->pluck('id')->each(function (int $periodId): void {
                 $this->zakatService->forgetPublicBoardCache($periodId);
                 $this->takjilService->forgetCalendarCache($periodId);
+                $this->qurbanService->forgetPublicBoardCache($periodId);
             });
         }
 

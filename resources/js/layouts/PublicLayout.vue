@@ -75,6 +75,17 @@ const periodMenuLinks = computed(() => {
         ];
     }
 
+    if (activePeriod.value?.type === 'idul_adha') {
+        return [
+            {
+                label: 'Info & Rekap Qurban',
+                desc: 'Daftar hewan qurban, slot patungan, & status penyembelihan',
+                href: '/info-qurban',
+                icon: CalendarRange,
+            },
+        ];
+    }
+
     return [];
 });
 
@@ -84,7 +95,7 @@ const isActive = (href: string) => {
 };
 
 const isPeriodActive = computed(() =>
-    ['/ajukan-zakat', '/jadwal-takjil', '/cek-zakat'].some((prefix) =>
+    ['/ajukan-zakat', '/jadwal-takjil', '/cek-zakat', '/info-qurban'].some((prefix) =>
         currentUrl.value.startsWith(prefix),
     ),
 );
@@ -220,29 +231,11 @@ onBeforeUnmount(() => {
                                             class="mt-0.5 h-4 w-4 shrink-0 text-[#065F46]"
                                         />
                                         <div class="min-w-0">
-                                            <p class="text-sm font-bold leading-snug">{{ sub.label }}</p>
+                                            <p class="text-sm leading-snug font-bold">{{ sub.label }}</p>
                                             <p class="text-[11px] leading-snug text-[#57534E]">{{ sub.desc }}</p>
                                         </div>
                                     </Link>
                                 </template>
-
-                                <div
-                                    v-else-if="activePeriod?.type === 'idul_adha'"
-                                    class="space-y-2 px-3 py-2.5 text-xs text-[#57534E]"
-                                >
-                                    <p class="font-bold text-[#065F46]">Layanan Hewan Qurban</p>
-                                    <p class="leading-relaxed">
-                                        Menu &amp; papan rekap Qurban akan tersedia penuh pada pembaruan berikutnya.
-                                    </p>
-                                    <Link
-                                        href="/"
-                                        class="inline-flex items-center gap-1.5 font-bold text-[#065F46] hover:underline"
-                                        @click="closePeriodMenu"
-                                    >
-                                        <CalendarRange class="h-3.5 w-3.5" />
-                                        Lihat Beranda
-                                    </Link>
-                                </div>
 
                                 <p v-else class="px-3 py-2.5 text-xs text-[#57534E]">
                                     Layanan musiman akan tampil otomatis saat panitia mengaktifkan periode.
@@ -322,9 +315,6 @@ onBeforeUnmount(() => {
                                 {{ sub.label }}
                             </Link>
                         </template>
-                        <p v-else-if="activePeriod?.type === 'idul_adha'" class="px-2 py-1.5 text-xs text-[#57534E]">
-                            Layanan Qurban segera tersedia di pembaruan berikutnya.
-                        </p>
                         <p v-else class="px-2 py-1.5 text-xs text-[#57534E]">
                             Belum ada layanan periode aktif.
                         </p>
@@ -364,6 +354,13 @@ onBeforeUnmount(() => {
                         class="hover:text-[#065F46]"
                     >
                         Cek Zakat
+                    </Link>
+                    <Link
+                        v-if="activePeriod?.type === 'idul_adha'"
+                        href="/info-qurban"
+                        class="hover:text-[#065F46]"
+                    >
+                        Info Qurban
                     </Link>
                 </div>
             </div>

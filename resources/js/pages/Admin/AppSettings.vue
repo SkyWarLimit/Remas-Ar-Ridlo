@@ -7,6 +7,7 @@ import {
     QrCode,
     Save,
     Settings,
+    Shield,
     Trash2,
     Upload,
     X,
@@ -39,9 +40,10 @@ const keyTitles: Record<string, string> = {
     org_profile: 'Profil Organisasi & Masjid',
     about_page: 'Konten Halaman About (/tentang)',
     letter_format: 'Format Penomoran Surat',
-    public_board: 'Papan Rekap Zakat Live',
+    public_board: 'Papan Rekap Publik Live',
     self_service: 'Layanan Mandiri Warga',
     payment_qris: 'QRIS Statis & Rekening Cadangan',
+    qurban_access: 'Akses Modul Qurban',
 };
 
 const drafts = reactive<Record<number, any>>({});
@@ -56,11 +58,15 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
         if (s.key === 'public_board') {
             cloned.enabled = Boolean(cloned.enabled ?? true);
             cloned.show_muzakki_list = Boolean(cloned.show_muzakki_list ?? true);
+            cloned.show_qurban_list = Boolean(cloned.show_qurban_list ?? true);
             cloned.cache_ttl_seconds = Number(cloned.cache_ttl_seconds ?? 20);
         } else if (s.key === 'self_service') {
             cloned.zakat_enabled = Boolean(cloned.zakat_enabled ?? true);
             cloned.takjil_enabled = Boolean(cloned.takjil_enabled ?? true);
             cloned.zakat_rice_enabled = Boolean(cloned.zakat_rice_enabled ?? true);
+        } else if (s.key === 'qurban_access') {
+            cloned.allow_operator = Boolean(cloned.allow_operator ?? false);
+            cloned.allow_pengawas = Boolean(cloned.allow_pengawas ?? false);
         } else if (s.key === 'payment_qris') {
             cloned.qris_label = cloned.qris_label ?? '';
             cloned.bank_account_info = cloned.bank_account_info ?? '';
@@ -115,6 +121,11 @@ const saveSetting = (setting: AppSettingItem) => {
         payloadValue = {
             qris_label: String(payloadValue.qris_label ?? '').trim() || null,
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
+        };
+    } else if (setting.key === 'qurban_access') {
+        payloadValue = {
+            allow_operator: Boolean(payloadValue.allow_operator ?? false),
+            allow_pengawas: Boolean(payloadValue.allow_pengawas ?? false),
         };
     } else if (setting.key === 'about_page') {
         const cleanedOfficers = Array.isArray(payloadValue.officers)
@@ -245,6 +256,7 @@ onBeforeUnmount(() => {
                                 <div class="flex items-center gap-2">
                                     <QrCode v-if="setting.key === 'payment_qris'" class="h-4 w-4 text-[#065F46]" />
                                     <Info v-else-if="setting.key === 'about_page'" class="h-4 w-4 text-[#065F46]" />
+                                    <Shield v-else-if="setting.key === 'qurban_access'" class="h-4 w-4 text-[#065F46]" />
                                     <Settings v-else class="h-4 w-4 text-[#065F46]" />
                                     <h3 class="text-base font-extrabold text-[#1C1917]">
                                         {{ keyTitles[setting.key] ?? setting.key }}
@@ -437,21 +449,49 @@ onBeforeUnmount(() => {
                             <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Tampilkan Papan Live Publik</p>
-                                    <p class="text-xs text-[#57534E]">Matikan jika sedang rekap internal</p>
+                                    <p class="text-xs text-[#57534E]">Matikan jika sedang rekap internal (berlaku untuk Zakat &amp; Qurban)</p>
                                 </div>
                                 <input v-model="drafts[setting.id].enabled" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>
                             <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Tampilkan Tabel Daftar Muzakki</p>
-                                    <p class="text-xs text-[#57534E]">Matikan jika aturan hanya mengizinkan akumulasi total</p>
+                                    <p class="text-xs text-[#57534E]">Matikan jika aturan hanya mengizinkan akumulasi total zakat</p>
                                 </div>
                                 <input v-model="drafts[setting.id].show_muzakki_list" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Tampilkan Daftar Hewan &amp; Peserta Qurban</p>
+                                    <p class="text-xs text-[#57534E]">Matikan jika papan publik Idul Adha hanya menampilkan angka ringkasan</p>
+                                </div>
+                                <input v-model="drafts[setting.id].show_qurban_list" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">Durasi Cache (detik, 5–300)</label>
                                 <input v-model.number="drafts[setting.id].cache_ttl_seconds" type="number" min="5" max="300" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums" />
                             </div>
+                        </div>
+
+                        <!-- qurban_access -->
+                        <div v-else-if="setting.key === 'qurban_access'" class="space-y-3">
+                            <div class="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]">
+                                Bawaan tertutup: hanya <strong>System Admin</strong> yang dapat melihat menu dan data Qurban. Aktifkan opsi di bawah jika ingin membuka akses untuk peran lain.
+                            </div>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Izinkan Operator</p>
+                                    <p class="text-xs text-[#57534E]">Operator dapat membuka menu Qurban serta mengelola hewan &amp; peserta</p>
+                                </div>
+                                <input v-model="drafts[setting.id].allow_operator" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Izinkan Pengawas (Mode Baca)</p>
+                                    <p class="text-xs text-[#57534E]">Pengawas hanya dapat melihat daftar &amp; detail Qurban tanpa izin ubah</p>
+                                </div>
+                                <input v-model="drafts[setting.id].allow_pengawas" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
                         </div>
 
                         <!-- self_service -->

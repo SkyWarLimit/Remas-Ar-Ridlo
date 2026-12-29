@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Enums\VerificationStatus;
 use App\Models\AppSetting;
 use App\Models\Period;
+use App\Models\QurbanAnimal;
 use App\Models\TakjilDonation;
 use App\Models\ZakatTransaction;
 use Illuminate\Http\Request;
@@ -36,6 +37,7 @@ class HandleInertiaRequests extends Middleware
             'navCounts' => fn () => $this->pendingNavCounts($request),
             'branding' => fn () => AppSetting::branding(),
             'activePeriod' => fn () => $this->activePeriodSummary($request),
+            'canAccessQurban' => fn () => $request->user()?->can('viewAny', QurbanAnimal::class) ?? false,
         ];
     }
 

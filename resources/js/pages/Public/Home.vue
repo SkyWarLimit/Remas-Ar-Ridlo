@@ -3,8 +3,10 @@ import { Head, Link } from '@inertiajs/vue3';
 import {
     CalendarClock,
     CalendarDays,
+    CalendarRange,
     HeartHandshake,
     Info,
+    Layers,
     MapPin,
     RefreshCw,
     Sparkles,
@@ -21,6 +23,7 @@ import {
     formatDateTime,
     formatKg,
     formatRupiah,
+    qurbanAnimalStatusClass,
     scheduleTypeLabel,
 } from '@/lib/format';
 
@@ -57,6 +60,49 @@ interface BoardSummary {
     total_cash_amount: number;
     by_category: Record<string, CategorySummary>;
     recent: BoardRecent[];
+    generated_at: string;
+}
+
+interface QurbanPublicParticipant {
+    display_name: string;
+    display_on_behalf_of: string | null;
+    display_address: string | null;
+    share_count: number;
+}
+
+interface QurbanPublicAnimal {
+    id: number;
+    animal_code: string;
+    animal_type: 'sapi' | 'kambing' | 'domba';
+    animal_type_label: string;
+    label: string | null;
+    max_shares: number;
+    shares_used: number;
+    slaughter_date: string | null;
+    status: string;
+    status_label: string;
+    participants: QurbanPublicParticipant[];
+}
+
+interface QurbanTypeSummary {
+    label: string;
+    count: number;
+    slots_capacity: number;
+    slots_filled: number;
+}
+
+interface QurbanBoardSummary {
+    period: { id: number; name: string; type: string };
+    show_qurban_list?: boolean;
+    total_animals: number;
+    total_slots_capacity: number;
+    total_slots_filled: number;
+    total_participants: number;
+    slaughtered_count: number;
+    distributed_count: number;
+    by_type: Record<string, QurbanTypeSummary>;
+    by_status: Record<string, { label: string; count: number }>;
+    animals: QurbanPublicAnimal[];
     generated_at: string;
 }
 
@@ -97,16 +143,21 @@ const props = defineProps<{
     period: {
         id: number;
         name: string;
+        type?: string | null;
+        type_label?: string | null;
         start_date: string | null;
         end_date: string | null;
         settings: Record<string, number> | null;
     } | null;
+    boardType?: 'ramadan' | 'idul_adha' | string | null;
     board: BoardSummary | null;
+    qurbanBoard?: QurbanBoardSummary | null;
     upcomingSchedules: ScheduleItem[];
     upcomingEvents: EventItem[];
 }>();
 
 const liveBoard = ref<BoardSummary | null>(props.board);
+const liveQurbanBoard = ref<QurbanBoardSummary | null>(props.qurbanBoard ?? null);
 const isRefreshing = ref(false);
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -116,6 +167,15 @@ watch(
         liveBoard.value = val;
     },
 );
+
+watch(
+    () => props.qurbanBoard,
+    (val) => {
+        liveQurbanBoard.value = val ?? null;
+    },
+);
+
+const isIdulAdha = computed(() => props.period?.type === 'idul_adha' || props.boardType === 'idul_adha');
 
 const categoryOrder = ['zakat_fitrah', 'zakat_mal', 'fidyah', 'infaq', 'sedekah'];
 
@@ -129,7 +189,25 @@ const categoryCards = computed(() => {
         }));
 });
 
+const qurbanTypeOrder = ['sapi', 'kambing', 'domba'];
+
+const qurbanTypeCards = computed(() => {
+    if (!liveQurbanBoard.value) return [];
+    return qurbanTypeOrder
+        .filter((key) => liveQurbanBoard.value?.by_type[key])
+        .map((key) => ({
+            key,
+            ...liveQurbanBoard.value!.by_type[key],
+        }));
+});
+
 const showMuzakkiList = computed(() => liveBoard.value?.show_muzakki_list !== false);
+const showQurbanList = computed(() => liveQurbanBoard.value?.show_qurban_list !== false);
+
+const qurbanProgressPercent = (used: number, max: number): number => {
+    if (max <= 0) return 0;
+    return Math.min(100, Math.round((used / max) * 100));
+};
 
 const fetchBoard = async () => {
     if (!props.board || isRefreshing.value) return;
@@ -150,6 +228,25 @@ const fetchBoard = async () => {
     }
 };
 
+const fetchQurbanBoard = async () => {
+    if (!props.qurbanBoard || isRefreshing.value) return;
+    isRefreshing.value = true;
+    try {
+        const res = await fetch('/papan-qurban/data', {
+            headers: { Accept: 'application/json' },
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.enabled && json.data) {
+            liveQurbanBoard.value = json.data;
+        }
+    } catch {
+        // Diamkan agar tampilan lama tetap terbaca jika koneksi sempat putus
+    } finally {
+        isRefreshing.value = false;
+    }
+};
+
 const formatItemAmount = (item: BoardItem): string => {
     return item.payment_medium === 'beras' ? formatKg(item.rice_kg) : formatRupiah(item.cash_amount);
 };
@@ -159,6 +256,12 @@ onMounted(() => {
         pollTimer = setInterval(() => {
             if (typeof document !== 'undefined' && !document.hidden) {
                 fetchBoard();
+            }
+        }, 30000);
+    } else if (props.qurbanBoard) {
+        pollTimer = setInterval(() => {
+            if (typeof document !== 'undefined' && !document.hidden) {
+                fetchQurbanBoard();
             }
         }, 30000);
     }
@@ -177,25 +280,55 @@ onUnmounted(() => {
         <Head :title="`Beranda — ${orgProfile.organization_name || 'Remas Ar-Ridlo'}`" />
 
         <div class="space-y-8">
-            <!-- Hero Banner -->
+            <!-- Hero Banner (Dynamic by Active Period) -->
             <section class="bg-hero-remas relative overflow-hidden rounded-3xl px-6 py-9 text-white shadow-sm sm:px-10 sm:py-12">
                 <div class="hero-pattern-overlay pointer-events-none absolute inset-0" />
                 <div class="relative z-10 max-w-2xl space-y-5">
                     <div class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold backdrop-blur-sm">
-                        <span class="h-2 w-2 rounded-full bg-[#F59E0B]" />
+                        <span
+                            class="h-2 w-2 rounded-full"
+                            :class="isIdulAdha ? 'bg-[#34D399]' : 'bg-[#F59E0B]'"
+                        />
                         <span>{{ period?.name ?? (orgProfile.mosque_name || 'Masjid Ar-Ridlo') }}</span>
                     </div>
 
                     <div class="space-y-2">
                         <h1 class="text-2xl leading-tight font-extrabold tracking-tight sm:text-4xl">
-                            Layanan Zakat, Takjil &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
+                            <template v-if="isIdulAdha">
+                                Layanan Qurban &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
+                            </template>
+                            <template v-else>
+                                Layanan Zakat, Takjil &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
+                            </template>
                         </h1>
                         <p class="max-w-xl text-sm leading-relaxed text-emerald-50/90 sm:text-base">
-                            Pantau rekap penerimaan zakat secara transparan, ajukan zakat atau donasi mandiri, dan cek ketersediaan slot takjil Ramadan langsung dari satu portal.
+                            <template v-if="isIdulAdha">
+                                Pantau rekap hewan qurban, progres slot patungan sapi/kambing/domba, status penyembelihan, serta agenda kegiatan masjid langsung dari satu portal.
+                            </template>
+                            <template v-else>
+                                Pantau rekap penerimaan zakat secara transparan, ajukan zakat atau donasi mandiri, dan cek ketersediaan slot takjil Ramadan langsung dari satu portal.
+                            </template>
                         </p>
                     </div>
 
-                    <div class="flex flex-wrap gap-3 pt-1">
+                    <div v-if="isIdulAdha" class="flex flex-wrap gap-3 pt-1">
+                        <Link
+                            href="/info-qurban"
+                            class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
+                        >
+                            <CalendarRange class="h-4 w-4" />
+                            Lihat Info &amp; Rekap Qurban
+                        </Link>
+                        <Link
+                            href="/kegiatan"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
+                        >
+                            <Sparkles class="h-4 w-4" />
+                            Lihat Event Masjid
+                        </Link>
+                    </div>
+
+                    <div v-else class="flex flex-wrap gap-3 pt-1">
                         <Link
                             href="/ajukan-zakat"
                             class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
@@ -214,8 +347,8 @@ onUnmounted(() => {
                 </div>
             </section>
 
-            <!-- Papan Rekap Zakat Live -->
-            <section v-if="liveBoard" class="space-y-5">
+            <!-- Papan Rekap Zakat Live (Ramadan) -->
+            <section v-if="liveBoard && !isIdulAdha" class="space-y-5">
                 <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                     <div class="space-y-1">
                         <div class="flex items-center gap-2.5">
@@ -421,12 +554,212 @@ onUnmounted(() => {
                 </div>
             </section>
 
+            <!-- Papan Rekap Qurban Live (Idul Adha) -->
+            <section v-else-if="liveQurbanBoard && isIdulAdha" class="space-y-5">
+                <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div class="space-y-1">
+                        <div class="flex items-center gap-2.5">
+                            <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">
+                                Papan Rekap Qurban Live
+                            </h2>
+                            <span class="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#065F46]">
+                                <span class="h-2 w-2 animate-pulse rounded-full bg-[#059669]" />
+                                Live • {{ liveQurbanBoard.period.name }}
+                            </span>
+                        </div>
+                        <p class="text-xs text-[#57534E]">
+                            Pembaruan terakhir: {{ formatDateTime(liveQurbanBoard.generated_at) }}
+                        </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            class="inline-flex w-fit items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-semibold text-[#57534E] transition hover:border-[#065F46]/40 hover:text-[#065F46] disabled:opacity-60"
+                            :disabled="isRefreshing"
+                            @click="fetchQurbanBoard"
+                        >
+                            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': isRefreshing }" />
+                            Segarkan
+                        </button>
+                        <Link
+                            href="/info-qurban"
+                            class="btn-emerald inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+                        >
+                            Lihat Semua
+                        </Link>
+                    </div>
+                </div>
+
+                <!-- Qurban KPI Cards -->
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div class="card-cash flex items-center justify-between rounded-2xl p-5 sm:p-6">
+                        <div class="space-y-1">
+                            <p class="text-xs font-bold tracking-wide text-[#065F46] uppercase">Total Hewan Qurban</p>
+                            <p class="text-3xl font-extrabold tracking-tight text-[#1C1917] tabular-nums sm:text-4xl">
+                                {{ liveQurbanBoard.total_animals }} <span class="text-xl font-bold text-[#57534E]">Ekor</span>
+                            </p>
+                            <p class="text-xs text-[#57534E]">
+                                {{ liveQurbanBoard.total_participants }} shohibul qurban tercatat
+                            </p>
+                        </div>
+                        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#D1FAE5] text-[#065F46]">
+                            <Layers class="h-6 w-6" />
+                        </div>
+                    </div>
+
+                    <div class="card-rice space-y-2 rounded-2xl p-5 sm:p-6">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="space-y-1">
+                                <p class="text-xs font-bold tracking-wide text-[#B45309] uppercase">Progres Slot Patungan</p>
+                                <p class="text-3xl font-extrabold tracking-tight text-[#1C1917] tabular-nums sm:text-4xl">
+                                    {{ liveQurbanBoard.total_slots_filled }}
+                                    <span class="text-xl font-bold text-[#78716C]">/ {{ liveQurbanBoard.total_slots_capacity }}</span>
+                                </p>
+                            </div>
+                            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FEF3C7] text-[#D97706]">
+                                <Users class="h-6 w-6" />
+                            </div>
+                        </div>
+                        <div class="h-2 w-full overflow-hidden rounded-full bg-white/80">
+                            <div
+                                class="h-full rounded-full bg-[#D97706] transition-all"
+                                :style="{ width: `${qurbanProgressPercent(liveQurbanBoard.total_slots_filled, liveQurbanBoard.total_slots_capacity)}%` }"
+                            />
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Slim Summary Strip -->
+                <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3 text-sm">
+                    <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-semibold text-[#1C1917] tabular-nums">
+                        <span>Disembelih: {{ liveQurbanBoard.slaughtered_count }} Ekor</span>
+                        <span class="text-[#D6D3D1]">•</span>
+                        <span>Terdistribusi: {{ liveQurbanBoard.distributed_count }} Ekor</span>
+                    </div>
+                    <p class="text-xs text-[#57534E]">Otomatis diperbarui tiap 30 detik</p>
+                </div>
+
+                <!-- Breakdown per Jenis Hewan -->
+                <div class="grid gap-3 sm:grid-cols-3">
+                    <div
+                        v-for="item in qurbanTypeCards"
+                        :key="item.key"
+                        class="rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                    >
+                        <p class="text-xs font-bold text-[#57534E]">{{ item.label }}</p>
+                        <p class="mt-1.5 text-xl font-extrabold text-[#1C1917] tabular-nums">
+                            {{ item.count }} <span class="text-xs font-semibold text-[#78716C]">ekor</span>
+                        </p>
+                        <p class="mt-1 text-xs font-medium text-[#065F46] tabular-nums">
+                            Slot: {{ item.slots_filled }} / {{ item.slots_capacity }} bagian
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Preview Daftar Hewan Qurban (Privacy-Safe) -->
+                <div v-if="showQurbanList" class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
+                    <div class="flex flex-col justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4 sm:flex-row sm:items-center">
+                        <h3 class="text-base font-bold text-[#1C1917]">Daftar Hewan Qurban</h3>
+                        <p class="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
+                            <Info class="h-3.5 w-3.5 shrink-0 text-[#065F46]" />
+                            Nama atau alamat disamarkan sesuai pilihan privasi shohibul qurban
+                        </p>
+                    </div>
+
+                    <div v-if="liveQurbanBoard.animals.length === 0" class="px-5 py-12 text-center">
+                        <Layers class="mx-auto mb-2 h-8 w-8 text-[#A8A29E]" />
+                        <p class="text-sm font-semibold text-[#57534E]">Belum ada data hewan qurban pada periode ini.</p>
+                    </div>
+
+                    <div v-else class="grid gap-4 p-5 md:grid-cols-2 lg:grid-cols-3">
+                        <article
+                            v-for="animal in liveQurbanBoard.animals"
+                            :key="animal.id"
+                            class="flex flex-col gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-4"
+                        >
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <p class="text-sm font-extrabold text-[#1C1917] tabular-nums">
+                                        {{ animal.animal_code }}
+                                        <span class="ml-1 text-xs font-semibold text-[#57534E]">• {{ animal.animal_type_label }}</span>
+                                    </p>
+                                    <p v-if="animal.label" class="truncate text-xs text-[#57534E]">{{ animal.label }}</p>
+                                </div>
+                                <span
+                                    class="shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold"
+                                    :class="qurbanAnimalStatusClass(animal.status)"
+                                >
+                                    {{ animal.status_label }}
+                                </span>
+                            </div>
+
+                            <div class="space-y-1">
+                                <div class="flex items-center justify-between text-[11px] font-semibold text-[#57534E] tabular-nums">
+                                    <span>Slot Terisi</span>
+                                    <span>{{ animal.shares_used }} / {{ animal.max_shares }} bagian</span>
+                                </div>
+                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#E7E5E4]">
+                                    <div
+                                        class="h-full rounded-full transition-all"
+                                        :class="animal.shares_used >= animal.max_shares ? 'bg-[#059669]' : 'bg-[#D97706]'"
+                                        :style="{ width: `${qurbanProgressPercent(animal.shares_used, animal.max_shares)}%` }"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="space-y-1.5 border-t border-[#E7E5E4] pt-2.5 text-xs">
+                                <p v-if="animal.participants.length === 0" class="text-[#78716C] italic">
+                                    Belum ada shohibul qurban terdaftar.
+                                </p>
+                                <div
+                                    v-for="(p, idx) in animal.participants"
+                                    :key="idx"
+                                    class="flex items-start justify-between gap-2"
+                                >
+                                    <div class="min-w-0">
+                                        <p class="font-semibold text-[#1C1917]">{{ p.display_name }}</p>
+                                        <p v-if="p.display_on_behalf_of" class="text-[11px] text-[#57534E]">
+                                            a.n. {{ p.display_on_behalf_of }}
+                                        </p>
+                                        <p v-if="p.display_address" class="flex items-center gap-1 text-[11px] text-[#78716C]">
+                                            <MapPin class="h-3 w-3 shrink-0" />
+                                            <span class="truncate">{{ p.display_address }}</span>
+                                        </p>
+                                    </div>
+                                    <span class="shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-bold text-[#065F46] ring-1 ring-[#E7E5E4] tabular-nums">
+                                        {{ p.share_count }} bag.
+                                    </span>
+                                </div>
+                            </div>
+                        </article>
+                    </div>
+
+                    <div v-if="liveQurbanBoard.total_animals > liveQurbanBoard.animals.length" class="border-t border-[#E7E5E4] bg-[#FAFAF9] px-5 py-3 text-center">
+                        <Link href="/info-qurban" class="text-xs font-bold text-[#065F46] hover:underline">
+                            Lihat seluruh {{ liveQurbanBoard.total_animals }} hewan qurban →
+                        </Link>
+                    </div>
+                </div>
+
+                <div
+                    v-else
+                    class="flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                >
+                    <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
+                    <span>Daftar rincian hewan &amp; peserta qurban sedang disembunyikan sementara oleh panitia. Angka ringkasan total tetap diperbarui secara langsung.</span>
+                </div>
+            </section>
+
             <!-- Info When Board Disabled / No Period -->
             <section v-else class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
-                <HeartHandshake class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
-                <h2 class="text-base font-bold text-[#1C1917]">Papan Rekap Zakat Sedang Tidak Ditampilkan</h2>
+                <CalendarRange v-if="isIdulAdha" class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
+                <HeartHandshake v-else class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">
+                    {{ isIdulAdha ? 'Papan Rekap Qurban Sedang Tidak Ditampilkan' : 'Papan Rekap Zakat Sedang Tidak Ditampilkan' }}
+                </h2>
                 <p class="mt-1 text-sm text-[#57534E]">
-                    Silakan pantau kembali saat periode penerimaan aktif atau hubungi panitia {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}.
+                    Silakan pantau kembali saat periode aktif atau hubungi panitia {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}.
                 </p>
             </section>
 
@@ -469,10 +802,11 @@ onUnmounted(() => {
                         <h3 class="text-base font-bold text-[#1C1917]">Agenda &amp; Event Masjid</h3>
                     </div>
                     <div class="space-y-3">
-                        <div
+                        <Link
                             v-for="event in upcomingEvents"
                             :key="event.id"
-                            class="flex gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5"
+                            :href="`/kegiatan/${event.slug}`"
+                            class="flex gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 transition hover:border-[#065F46]/40"
                         >
                             <img
                                 v-if="event.poster_path"
@@ -492,7 +826,7 @@ onUnmounted(() => {
                                     </span>
                                 </p>
                             </div>
-                        </div>
+                        </Link>
                     </div>
                 </div>
             </section>

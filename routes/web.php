@@ -7,6 +7,7 @@ use App\Http\Controllers\EventController;
 use App\Http\Controllers\LetterController;
 use App\Http\Controllers\PeriodController;
 use App\Http\Controllers\PublicPortalController;
+use App\Http\Controllers\QurbanAnimalController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RoutineScheduleController;
 use App\Http\Controllers\StaffUserController;
@@ -19,6 +20,10 @@ Route::get('/', [PublicPortalController::class, 'home'])->name('home');
 Route::get('/papan-zakat/data', [PublicPortalController::class, 'boardData'])
     ->middleware('throttle:30,1')
     ->name('public.board.data');
+Route::get('/papan-qurban/data', [PublicPortalController::class, 'qurbanBoardData'])
+    ->middleware('throttle:30,1')
+    ->name('public.qurban.data');
+Route::get('/info-qurban', [PublicPortalController::class, 'qurbanInfo'])->name('public.qurban.index');
 
 Route::get('/tentang', [PublicPortalController::class, 'about'])->name('public.about');
 Route::get('/agenda-rutin', [PublicPortalController::class, 'routineSchedules'])->name('public.schedules.index');
@@ -78,6 +83,22 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/{takjilDonation}/restore', [TakjilDonationController::class, 'restore'])
             ->withTrashed()
             ->name('restore');
+    });
+
+    // Modul Qurban (bawaan khusus System Admin; dapat dibuka ke Operator/Pengawas via qurban_access)
+    Route::prefix('qurban')->name('qurban.')->group(function () {
+        Route::get('/', [QurbanAnimalController::class, 'index'])->name('index');
+        Route::post('/', [QurbanAnimalController::class, 'store'])->name('store');
+        Route::get('/{qurbanAnimal}', [QurbanAnimalController::class, 'show'])->name('show');
+        Route::put('/{qurbanAnimal}', [QurbanAnimalController::class, 'update'])->name('update');
+        Route::delete('/{qurbanAnimal}', [QurbanAnimalController::class, 'destroy'])->name('destroy');
+        Route::post('/{qurbanAnimal}/restore', [QurbanAnimalController::class, 'restore'])
+            ->withTrashed()
+            ->name('restore');
+
+        Route::post('/{qurbanAnimal}/peserta', [QurbanAnimalController::class, 'storeParticipant'])->name('participants.store');
+        Route::put('/{qurbanAnimal}/peserta/{qurbanParticipant}', [QurbanAnimalController::class, 'updateParticipant'])->name('participants.update');
+        Route::delete('/{qurbanAnimal}/peserta/{qurbanParticipant}', [QurbanAnimalController::class, 'destroyParticipant'])->name('participants.destroy');
     });
 
     // Administrasi Surat

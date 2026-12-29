@@ -6,6 +6,7 @@ use App\Enums\PeriodType;
 use App\Http\Requests\SavePeriodRequest;
 use App\Models\Period;
 use App\Services\ActivityLogService;
+use App\Services\QurbanService;
 use App\Services\TakjilService;
 use App\Services\ZakatService;
 use Illuminate\Http\RedirectResponse;
@@ -20,7 +21,8 @@ class PeriodController extends Controller
     public function __construct(
         private readonly ActivityLogService $activityLog,
         private readonly ZakatService $zakatService,
-        private readonly TakjilService $takjilService
+        private readonly TakjilService $takjilService,
+        private readonly QurbanService $qurbanService
     ) {}
 
     public function index(Request $request): Response
@@ -28,7 +30,7 @@ class PeriodController extends Controller
         Gate::authorize('viewAny', Period::class);
 
         $periods = Period::query()
-            ->withCount(['zakatTransactions', 'takjilDonations', 'letters', 'events'])
+            ->withCount(['zakatTransactions', 'takjilDonations', 'letters', 'events', 'qurbanAnimals'])
             ->orderByDesc('is_active')
             ->orderByDesc('id')
             ->get();
@@ -131,6 +133,7 @@ class PeriodController extends Controller
 
         $this->zakatService->forgetPublicBoardCache($period->id);
         $this->takjilService->forgetCalendarCache($period->id);
+        $this->qurbanService->forgetPublicBoardCache($period->id);
 
         return back()->with('success', 'Data periode & nominal standar berhasil diperbarui.');
     }
@@ -154,6 +157,7 @@ class PeriodController extends Controller
 
         $this->zakatService->forgetPublicBoardCache($period->id);
         $this->takjilService->forgetCalendarCache($period->id);
+        $this->qurbanService->forgetPublicBoardCache($period->id);
 
         return back()->with('success', "Periode {$period->name} kini aktif.");
     }

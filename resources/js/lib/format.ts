@@ -80,3 +80,52 @@ export function eventCategoryLabel(category: string | null | undefined): string 
     };
     return map[category ?? ''] ?? (category || '-');
 }
+
+export function qurbanAnimalTypeLabel(type: string | null | undefined): string {
+    const map: Record<string, string> = {
+        sapi: 'Sapi',
+        kambing: 'Kambing',
+        domba: 'Domba',
+    };
+    return map[type ?? ''] ?? (type || '-');
+}
+
+export function qurbanAnimalStatusLabel(status: string | null | undefined): string {
+    const map: Record<string, string> = {
+        registered: 'Terdaftar',
+        paid: 'Siap Sembelih',
+        slaughtered: 'Disembelih',
+        distributed: 'Terdistribusi',
+        cancelled: 'Dibatalkan',
+    };
+    return map[status ?? ''] ?? (status || '-');
+}
+
+export function qurbanAnimalStatusClass(status: string | null | undefined): string {
+    const map: Record<string, string> = {
+        registered: 'border-[#E7E5E4] bg-[#F5F5F4] text-[#57534E]',
+        paid: 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]',
+        slaughtered: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]',
+        distributed: 'border-[#065F46]/30 bg-[#D1FAE5] text-[#065F46]',
+        cancelled: 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]',
+    };
+    return map[status ?? ''] ?? 'border-[#E7E5E4] bg-[#F5F5F4] text-[#57534E]';
+}
+
+export function qurbanPaymentStatusLabel(status: string | null | undefined): string {
+    const map: Record<string, string> = {
+        unpaid: 'Belum Lunas',
+        partial: 'Cicilan / DP',
+        paid: 'Lunas',
+    };
+    return map[status ?? ''] ?? (status || '-');
+}
+
+export function qurbanPaymentStatusClass(status: string | null | undefined): string {
+    const map: Record<string, string> = {
+        unpaid: 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]',
+        partial: 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]',
+        paid: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]',
+    };
+    return map[status ?? ''] ?? 'border-[#E7E5E4] bg-[#F5F5F4] text-[#57534E]';
+}

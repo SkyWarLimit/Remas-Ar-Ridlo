@@ -9,6 +9,7 @@ import {
     FileText,
     HeartHandshake,
     History,
+    Layers,
     LayoutDashboard,
     LogOut,
     Menu,
@@ -18,11 +19,11 @@ import {
     X,
 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
+import BrandLogo from '@/components/remas/BrandLogo.vue';
 import FlashToast from '@/components/remas/FlashToast.vue';
 import OfflineBanner from '@/components/remas/OfflineBanner.vue';
 import ThemeToggle from '@/components/remas/ThemeToggle.vue';
 import { roleLabel } from '@/lib/format';
-import BrandLogo from '@/components/remas/BrandLogo.vue';
 
 defineProps<{
     title?: string;
@@ -34,19 +35,31 @@ const branding = computed(() => (page.props.branding as Record<string, string | 
 
 const user = computed(() => (page.props.auth as Record<string, any> | undefined)?.user ?? null);
 const isAdmin = computed(() => user.value?.role === 'system_admin');
+const canAccessQurban = computed(() => Boolean(page.props.canAccessQurban));
 const navCounts = computed(() => (page.props.navCounts as Record<string, number> | undefined) ?? {});
 const currentUrl = computed(() => page.url.split('?')[0]);
 
-const mainNav = computed(() => [
-    { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, badge: 0 },
-    { label: 'Zakat', href: '/zakat', icon: HeartHandshake, badge: navCounts.value.zakat_pending ?? 0 },
-    { label: 'Takjil', href: '/takjil', icon: CalendarDays, badge: navCounts.value.takjil_pending ?? 0 },
-    { label: 'Surat', href: '/surat', icon: FileText, badge: 0 },
-    { label: 'Jadwal Rutin', href: '/jadwal-rutin', icon: CalendarClock, badge: 0 },
-    { label: 'Event', href: '/event', icon: Sparkles, badge: 0 },
-    { label: 'Laporan', href: '/laporan', icon: BarChart3, badge: 0 },
-    { label: 'Periode', href: '/periode', icon: CalendarRange, badge: 0 },
-]);
+const mainNav = computed(() => {
+    const items = [
+        { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, badge: 0 },
+        { label: 'Zakat', href: '/zakat', icon: HeartHandshake, badge: navCounts.value.zakat_pending ?? 0 },
+        { label: 'Takjil', href: '/takjil', icon: CalendarDays, badge: navCounts.value.takjil_pending ?? 0 },
+    ];
+
+    if (canAccessQurban.value) {
+        items.push({ label: 'Qurban', href: '/qurban', icon: Layers, badge: 0 });
+    }
+
+    items.push(
+        { label: 'Surat', href: '/surat', icon: FileText, badge: 0 },
+        { label: 'Jadwal Rutin', href: '/jadwal-rutin', icon: CalendarClock, badge: 0 },
+        { label: 'Event', href: '/event', icon: Sparkles, badge: 0 },
+        { label: 'Laporan', href: '/laporan', icon: BarChart3, badge: 0 },
+        { label: 'Periode', href: '/periode', icon: CalendarRange, badge: 0 },
+    );
+
+    return items;
+});
 
 const adminNav = [
     { label: 'Pengaturan', href: '/admin/pengaturan', icon: Settings },
@@ -76,7 +89,7 @@ const logout = () => {
         <!-- Desktop Fixed Sidebar -->
         <aside class="no-print hidden w-60 shrink-0 flex-col border-r border-[#E7E5E4] bg-white lg:fixed lg:inset-y-0 lg:flex">
             <div class="flex h-16 items-center gap-2.5 border-b border-[#E7E5E4] px-5">
-                <BrandLogo variant="remas" size="sm" rounded="lg" class="lg:hidden" />
+                <BrandLogo variant="remas" size="sm" rounded="lg" />
                 <div class="min-w-0 leading-tight">
                     <p class="truncate text-sm font-bold text-[#1C1917]">{{ branding.organization_name || 'Remas Ar-Ridlo' }}</p>
                     <p class="text-[11px] font-medium text-[#57534E]">Panel Pengurus</p>
@@ -164,9 +177,7 @@ const logout = () => {
 
             <header class="no-print sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#E7E5E4] bg-white/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
                 <div class="flex items-center gap-3">
-                    <div class="bg-hero-remas flex h-8 w-8 items-center justify-center rounded-lg text-xs font-extrabold text-white lg:hidden">
-                        RA
-                    </div>
+                    <BrandLogo variant="remas" size="sm" rounded="lg" class="lg:hidden" />
                     <h1 class="truncate text-base font-bold text-[#1C1917] sm:text-lg">
                         {{ title ?? 'Panel Pengurus' }}
                     </h1>
@@ -243,6 +254,15 @@ const logout = () => {
                 </div>
 
                 <div class="grid grid-cols-2 gap-2">
+                    <Link
+                        v-if="canAccessQurban"
+                        href="/qurban"
+                        class="flex items-center gap-2 rounded-xl border border-[#E7E5E4] p-3 text-sm font-semibold text-[#1C1917]"
+                        @click="moreDrawerOpen = false"
+                    >
+                        <Layers class="h-4 w-4 text-[#065F46]" />
+                        Qurban
+                    </Link>
                     <Link
                         href="/jadwal-rutin"
                         class="flex items-center gap-2 rounded-xl border border-[#E7E5E4] p-3 text-sm font-semibold text-[#1C1917]"

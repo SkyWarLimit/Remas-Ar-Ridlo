@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PaymentMedium;
+use App\Enums\PeriodType;
+use App\Enums\QurbanAnimalStatus;
+use App\Enums\QurbanAnimalType;
 use App\Enums\VerificationStatus;
 use App\Enums\ZakatCategory;
 use App\Http\Requests\LookupZakatRequest;
@@ -11,8 +14,10 @@ use App\Http\Requests\StoreZakatTransactionRequest;
 use App\Models\AppSetting;
 use App\Models\Event;
 use App\Models\Period;
+use App\Models\QurbanAnimal;
 use App\Models\RoutineSchedule;
 use App\Models\ZakatTransaction;
+use App\Services\QurbanService;
 use App\Services\TakjilService;
 use App\Services\ZakatService;
 use DomainException;
@@ -30,7 +35,8 @@ class PublicPortalController extends Controller
 {
     public function __construct(
         private readonly ZakatService $zakatService,
-        private readonly TakjilService $takjilService
+        private readonly TakjilService $takjilService,
+        private readonly QurbanService $qurbanService
     ) {}
 
     public function home(): Response
@@ -38,6 +44,14 @@ class PublicPortalController extends Controller
         $activePeriod = $this->activePeriod();
         $settings = $this->loadPublicSettings();
         $boardEnabled = (bool) data_get($settings, 'public_board.enabled', true);
+
+        $boardType = $activePeriod?->type?->value;
+        $zakatBoard = ($activePeriod && $boardEnabled && $activePeriod->type === PeriodType::Ramadan)
+            ? $this->zakatService->getPublicBoardSummary($activePeriod)
+            : null;
+        $qurbanBoard = ($activePeriod && $boardEnabled && $activePeriod->type === PeriodType::IdulAdha)
+            ? $this->qurbanService->getPublicBoardSummary($activePeriod)
+            : null;
 
         return Inertia::render('Public/Home', [
             'orgProfile' => $settings['org_profile'] ?? [],
@@ -49,13 +63,15 @@ class PublicPortalController extends Controller
             'period' => $activePeriod ? [
                 'id' => $activePeriod->id,
                 'name' => $activePeriod->name,
+                'type' => $activePeriod->type->value,
+                'type_label' => $activePeriod->type->label(),
                 'start_date' => $activePeriod->start_date?->toDateString(),
                 'end_date' => $activePeriod->end_date?->toDateString(),
                 'settings' => $activePeriod->settings,
             ] : null,
-            'board' => ($activePeriod && $boardEnabled)
-                ? $this->zakatService->getPublicBoardSummary($activePeriod)
-                : null,
+            'boardType' => $boardType,
+            'board' => $zakatBoard,
+            'qurbanBoard' => $qurbanBoard,
             'upcomingSchedules' => RoutineSchedule::query()
                 ->select(['id', 'schedule_type', 'event_date', 'start_time', 'speaker_name', 'topic', 'location', 'poster_path'])
                 ->where('status', 'published')
@@ -81,13 +97,102 @@ class PublicPortalController extends Controller
             true
         );
 
-        if (! $activePeriod || ! $boardEnabled) {
+        if (! $activePeriod || ! $boardEnabled || $activePeriod->type !== PeriodType::Ramadan) {
             return response()->json(['enabled' => false, 'data' => null]);
         }
 
         return response()->json([
             'enabled' => true,
             'data' => $this->zakatService->getPublicBoardSummary($activePeriod),
+        ]);
+    }
+
+    public function qurbanBoardData(): JsonResponse
+    {
+        $activePeriod = $this->activePeriod();
+        $boardEnabled = (bool) data_get(
+            AppSetting::query()->where('key', 'public_board')->value('value'),
+            'enabled',
+            true
+        );
+
+        if (! $activePeriod || ! $boardEnabled || $activePeriod->type !== PeriodType::IdulAdha) {
+            return response()->json(['enabled' => false, 'data' => null]);
+        }
+
+        return response()->json([
+            'enabled' => true,
+            'data' => $this->qurbanService->getPublicBoardSummary($activePeriod),
+        ]);
+    }
+
+    public function qurbanInfo(Request $request): Response
+    {
+        $activePeriod = $this->activePeriod();
+        $period = ($activePeriod && $activePeriod->type === PeriodType::IdulAdha)
+            ? $activePeriod
+            : Period::query()
+                ->where('type', PeriodType::IdulAdha->value)
+                ->orderByDesc('is_active')
+                ->orderByDesc('id')
+                ->first();
+
+        $boardSetting = AppSetting::query()->where('key', 'public_board')->value('value');
+        $boardEnabled = (bool) data_get($boardSetting, 'enabled', true);
+        $showList = (bool) data_get($boardSetting, 'show_qurban_list', true);
+
+        $animalType = $request->string('animal_type')->trim()->toString();
+        $allowedTypes = array_map(fn (QurbanAnimalType $t): string => $t->value, QurbanAnimalType::cases());
+        if (! in_array($animalType, $allowedTypes, true)) {
+            $animalType = '';
+        }
+
+        $status = $request->string('status')->trim()->toString();
+        $allowedStatuses = ['registered', 'paid', 'slaughtered', 'distributed'];
+        if (! in_array($status, $allowedStatuses, true)) {
+            $status = '';
+        }
+
+        $animals = null;
+        $summary = null;
+
+        if ($period && $boardEnabled) {
+            $summary = $this->qurbanService->buildPeriodSummary($period->id);
+
+            if ($showList) {
+                $animals = QurbanAnimal::query()
+                    ->where('period_id', $period->id)
+                    ->where('status', '!=', QurbanAnimalStatus::Cancelled->value)
+                    ->when($animalType !== '', fn ($q) => $q->where('animal_type', $animalType))
+                    ->when($status !== '', fn ($q) => $q->where('status', $status))
+                    ->with([
+                        'participants:id,qurban_animal_id,participant_name,on_behalf_of,address,share_count,show_on_board,hide_address_on_board',
+                    ])
+                    ->orderBy('animal_type')
+                    ->orderBy('animal_code')
+                    ->paginate(12)
+                    ->withQueryString()
+                    ->through(fn (QurbanAnimal $a): array => $this->qurbanService->formatPublicAnimal($a));
+            }
+        }
+
+        return Inertia::render('Public/QurbanInfo', [
+            'period' => $period ? [
+                'id' => $period->id,
+                'name' => $period->name,
+                'is_active' => $period->is_active,
+                'start_date' => $period->start_date?->toDateString(),
+                'end_date' => $period->end_date?->toDateString(),
+            ] : null,
+            'boardEnabled' => $boardEnabled,
+            'showList' => $showList,
+            'summary' => $summary,
+            'animals' => $animals,
+            'filters' => [
+                'animal_type' => $animalType,
+                'status' => $status,
+            ],
+            'orgProfile' => AppSetting::query()->where('key', 'org_profile')->value('value') ?? [],
         ]);
     }
 

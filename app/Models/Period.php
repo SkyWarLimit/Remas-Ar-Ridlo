@@ -47,4 +47,11 @@ class Period extends Model
     {
         return $this->hasMany(Event::class);
     }
+    
+    public function qurbanAnimals(): HasMany
+    {
+    return $this->hasMany(QurbanAnimal::class);
+    }
 }
+
+    
