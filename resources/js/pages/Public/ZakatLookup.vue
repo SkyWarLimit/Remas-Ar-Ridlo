@@ -20,6 +20,11 @@ import {
 import { computed, ref } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
+import {
+    FIELD_DEFAULT_CLASS,
+    FIELD_ERROR_CLASS,
+    focusFirstFormError,
+} from '@/lib/formErrorFocus';
 import { formatDateTime, formatKg, formatRupiah } from '@/lib/format';
 
 interface LookupItem {
@@ -64,6 +69,7 @@ const props = defineProps<{
 
 const page = usePage();
 const copiedCode = ref(false);
+const formRef = ref<HTMLFormElement | null>(null);
 
 const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
     if (props.periodMode) return props.periodMode;
@@ -105,6 +111,9 @@ const submit = () => {
     form.post('/cek-zakat', {
         preserveScroll: true,
         preserveState: true,
+        onError: (errors) => {
+            void focusFirstFormError(formRef.value, errors);
+        },
     });
 };
 
@@ -212,50 +221,64 @@ const copyText = async (value: string) => {
             <template v-else>
                 <!-- Form Pencarian -->
                 <form
+                    ref="formRef"
                     class="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-sm sm:p-6"
+                    novalidate
                     @submit.prevent="submit"
                 >
                     <div
                         v-if="errorsMap.lookup"
+                        data-error-key="lookup"
+                        data-field-error
                         class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm font-medium text-[#B91C1C]"
                     >
                         {{ errorsMap.lookup }}
                     </div>
 
                     <div class="grid gap-4 sm:grid-cols-2">
-                        <div>
+                        <div data-error-wrapper>
                             <label class="mb-1.5 block text-sm font-semibold text-[#1C1917]" for="lookup_code">
                                 Kode Referensi / Kuitansi <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="lookup_code"
                                 v-model="form.code"
+                                data-error-key="code"
+                                :aria-invalid="Boolean(form.errors.code)"
                                 type="text"
                                 required
                                 autocomplete="off"
                                 placeholder="REF-0001 atau ZKT-2027-0001"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-sm font-semibold uppercase tracking-wide tabular-nums outline-none focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15"
+                                :class="[
+                                    'min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm font-semibold uppercase tracking-wide tabular-nums outline-none',
+                                    form.errors.code ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="form.errors.code" class="mt-1 text-xs font-medium text-[#DC2626]">
+                            <p v-if="form.errors.code" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
                                 {{ form.errors.code }}
                             </p>
                         </div>
 
-                        <div>
+                        <div data-error-wrapper>
                             <label class="mb-1.5 block text-sm font-semibold text-[#1C1917]" for="phone_verify">
                                 Verifikasi No. WhatsApp <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="phone_verify"
                                 v-model="form.phone_verify"
+                                data-error-key="phone_verify"
+                                :aria-invalid="Boolean(form.errors.phone_verify)"
                                 type="tel"
                                 inputmode="tel"
                                 required
                                 autocomplete="off"
                                 placeholder="4 digit akhir atau no. lengkap"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15"
+                                :class="[
+                                    'min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm tabular-nums outline-none',
+                                    form.errors.phone_verify ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="form.errors.phone_verify" class="mt-1 text-xs font-medium text-[#DC2626]">
+                            <p v-if="form.errors.phone_verify" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
                                 {{ form.errors.phone_verify }}
                             </p>
                             <p v-else class="mt-1 text-xs text-[#78716C]">

@@ -13,6 +13,11 @@ import {
 } from 'lucide-vue-next';
 import { computed, ref, watch } from 'vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
+import {
+    FIELD_DEFAULT_CLASS,
+    FIELD_ERROR_CLASS,
+    focusFirstFormError,
+} from '@/lib/formErrorFocus';
 import { formatDateTime, formatRupiah } from '@/lib/format';
 
 interface AllocatedAnimal {
@@ -57,6 +62,8 @@ const props = defineProps<{
         whatsapp_committee?: string;
     };
 }>();
+
+const formRef = ref<HTMLFormElement | null>(null);
 
 const form = useForm({
     code: props.prefillCode || '',
@@ -104,6 +111,9 @@ const submitLookup = () => {
         phone_verify: String(data.phone_verify ?? '').replace(/\D+/g, ''),
     })).post('/cek-qurban', {
         preserveScroll: true,
+        onError: (errors) => {
+            void focusFirstFormError(formRef.value, errors);
+        },
     });
 };
 </script>
@@ -141,45 +151,64 @@ const submitLookup = () => {
 
             <!-- Form Pencarian -->
             <form
+                ref="formRef"
                 class="space-y-4 rounded-2xl border border-[#E7E5E4] bg-white p-5 sm:p-6"
+                novalidate
                 @submit.prevent="submitLookup"
             >
                 <div
                     v-if="lookupError"
+                    data-error-key="lookup"
+                    data-field-error
                     class="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#B91C1C]"
                 >
                     <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
                     <p>{{ lookupError }}</p>
                 </div>
 
-                <div>
-                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">
+                <div data-error-wrapper>
+                    <label for="qurban_lookup_code" class="mb-1 block text-xs font-semibold text-[#57534E]">
                         Kode Referensi atau Kode Kuitansi *
                     </label>
                     <input
+                        id="qurban_lookup_code"
                         v-model="form.code"
+                        data-error-key="code"
+                        :aria-invalid="Boolean(form.errors.code)"
                         type="text"
                         required
+                        autocomplete="off"
                         placeholder="Contoh: QRB-REF-0001 atau QRB-2026-0001"
-                        class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm font-semibold uppercase tabular-nums"
+                        :class="[
+                            'min-h-11 w-full rounded-xl border bg-[#FAFAF9] px-3 text-sm font-semibold uppercase tabular-nums outline-none',
+                            form.errors.code ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                        ]"
                     />
-                    <p v-if="form.errors.code" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                    <p v-if="form.errors.code" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                         {{ form.errors.code }}
                     </p>
                 </div>
 
-                <div>
-                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">
+                <div data-error-wrapper>
+                    <label for="qurban_phone_verify" class="mb-1 block text-xs font-semibold text-[#57534E]">
                         Verifikasi Nomor WhatsApp (4 digit terakhir atau nomor lengkap) *
                     </label>
                     <input
+                        id="qurban_phone_verify"
                         v-model="form.phone_verify"
+                        data-error-key="phone_verify"
+                        :aria-invalid="Boolean(form.errors.phone_verify)"
                         type="tel"
+                        inputmode="tel"
                         required
+                        autocomplete="off"
                         placeholder="Contoh: 7890 atau 081234567890"
-                        class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
+                        :class="[
+                            'min-h-11 w-full rounded-xl border bg-[#FAFAF9] px-3 text-sm tabular-nums outline-none',
+                            form.errors.phone_verify ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                        ]"
                     />
-                    <p v-if="form.errors.phone_verify" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                    <p v-if="form.errors.phone_verify" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                         {{ form.errors.phone_verify }}
                     </p>
                 </div>

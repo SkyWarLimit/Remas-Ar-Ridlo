@@ -18,7 +18,7 @@ import {
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import LogoSettingsCard from '@/components/remas/LogoSettingsCard.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
-import { formatDateTime, formatRupiah } from '@/lib/format';
+import { formatDateTime } from '@/lib/format';
 
 interface OfficerItem {
     role: string;
@@ -93,8 +93,6 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
         } else if (s.key === 'qurban_payment_qris') {
             cloned.qris_label = cloned.qris_label ?? '';
             cloned.bank_account_info = cloned.bank_account_info ?? '';
-            cloned.min_dp_per_share = Number(cloned.min_dp_per_share ?? 500000);
-            cloned.min_dp_per_whole_goat = Number(cloned.min_dp_per_whole_goat ?? 300000);
             cloned.allow_on_site_payment = Boolean(cloned.allow_on_site_payment ?? true);
         } else if (isAboutKey(s.key)) {
             cloned.headline = cloned.headline ?? '';
@@ -226,23 +224,9 @@ const saveSetting = (setting: AppSettingItem) => {
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
         };
     } else if (setting.key === 'qurban_payment_qris') {
-        const minDpShare = Number(payloadValue.min_dp_per_share ?? 0);
-        const minDpGoat = Number(payloadValue.min_dp_per_whole_goat ?? 0);
-
-        if (!Number.isFinite(minDpShare) || minDpShare < 0) {
-            localErrors[setting.id] = 'Nominal minimal DP per bagian sapi tidak valid.';
-            return;
-        }
-        if (!Number.isFinite(minDpGoat) || minDpGoat < 0) {
-            localErrors[setting.id] = 'Nominal minimal DP per ekor kambing/domba tidak valid.';
-            return;
-        }
-
         payloadValue = {
             qris_label: String(payloadValue.qris_label ?? '').trim() || null,
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
-            min_dp_per_share: Math.round(minDpShare),
-            min_dp_per_whole_goat: Math.round(minDpGoat),
             allow_on_site_payment: Boolean(payloadValue.allow_on_site_payment ?? true),
         };
     } else if (setting.key === 'self_service') {
@@ -1046,33 +1030,11 @@ onBeforeUnmount(() => {
                                     />
                                 </div>
 
-                                <div class="grid gap-3 sm:grid-cols-2">
-                                    <div>
-                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Minimal DP / Bagian Sapi (Rp)</label>
-                                        <input
-                                            v-model.number="drafts[setting.id].min_dp_per_share"
-                                            type="number"
-                                            min="0"
-                                            step="10000"
-                                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
-                                        />
-                                        <p class="mt-0.5 text-[11px] text-[#78716C] tabular-nums">
-                                            {{ formatRupiah(Number(drafts[setting.id].min_dp_per_share || 0)) }} per slot sapi
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Minimal DP / Ekor Kambing-Domba (Rp)</label>
-                                        <input
-                                            v-model.number="drafts[setting.id].min_dp_per_whole_goat"
-                                            type="number"
-                                            min="0"
-                                            step="10000"
-                                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
-                                        />
-                                        <p class="mt-0.5 text-[11px] text-[#78716C] tabular-nums">
-                                            {{ formatRupiah(Number(drafts[setting.id].min_dp_per_whole_goat || 0)) }} per ekor
-                                        </p>
-                                    </div>
+                                <div class="flex items-start gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs text-[#065F46]">
+                                    <Info class="mt-0.5 h-4 w-4 shrink-0" />
+                                    <span>
+                                        Nominal <strong>Minimal DP</strong> sekarang diatur per varian hewan di menu <strong>Periode</strong> (saat membuat atau mengedit periode Idul Adha).
+                                    </span>
                                 </div>
 
                                 <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
@@ -1084,7 +1046,7 @@ onBeforeUnmount(() => {
                                 </label>
 
                                 <p class="text-[11px] text-[#78716C]">
-                                    Perubahan teks, nominal DP, dan opsi bayar di tempat disimpan melalui tombol <strong>Simpan</strong> di kanan bawah kartu ini.
+                                    Perubahan teks dan opsi bayar di tempat disimpan melalui tombol <strong>Simpan</strong> di kanan bawah kartu ini.
                                 </p>
                             </div>
                         </div>

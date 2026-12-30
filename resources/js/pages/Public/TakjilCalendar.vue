@@ -1,8 +1,26 @@
 <script setup lang="ts">
-import {Head, Link, useForm, usePage } from '@inertiajs/vue3';
-import { CalendarClock, CalendarDays, CheckCircle2, Clock, Info, Layers, Plus, Sparkles, Truck, UserCheck, X } from 'lucide-vue-next';import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import {
+    CalendarClock,
+    CalendarDays,
+    CheckCircle2,
+    Clock,
+    Info,
+    Layers,
+    Plus,
+    Sparkles,
+    Truck,
+    UserCheck,
+    X,
+} from 'lucide-vue-next';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
+import {
+    FIELD_DEFAULT_CLASS,
+    FIELD_ERROR_CLASS,
+    focusFirstFormError,
+} from '@/lib/formErrorFocus';
 import { formatDate, formatShortDate } from '@/lib/format';
 
 interface TakjilEntry {
@@ -64,6 +82,7 @@ const displayActivePeriodName = computed(
 
 const selectedDayNumber = ref<number>(1);
 const modalOpen = ref(false);
+const formRef = ref<HTMLFormElement | null>(null);
 
 const selectedDay = computed<CalendarDay | null>(() => {
     if (!props.calendar?.days?.length) return null;
@@ -117,6 +136,9 @@ const submit = () => {
             form.reset('donor_name', 'phone', 'address', 'portion_count', 'menu_note');
             form.delivery_method = 'diantar_donatur';
             closeModal();
+        },
+        onError: (errors) => {
+            void focusFirstFormError(formRef.value, errors);
         },
     });
 };
@@ -360,83 +382,123 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <form class="space-y-4" @submit.prevent="submit">
+                <form ref="formRef" class="space-y-4" novalidate @submit.prevent="submit">
                     <div
                         v-if="errorsMap.form"
+                        data-error-key="form"
+                        data-field-error
                         class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
                     >
                         {{ errorsMap.form }}
                     </div>
 
-                    <div>
+                    <div data-error-wrapper>
                         <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="donor_name">
                             Nama Donatur / Keluarga <span class="text-[#DC2626]">*</span>
                         </label>
                         <input
                             id="donor_name"
                             v-model="form.donor_name"
+                            data-error-key="donor_name"
+                            :aria-invalid="Boolean(form.errors.donor_name)"
                             type="text"
                             required
                             placeholder="Contoh: Kel. H. Ahmad atau Hamba Allah"
-                            class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm outline-none focus:border-[#065F46]"
+                            :class="[
+                                'min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm outline-none',
+                                form.errors.donor_name ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                            ]"
                         />
-                        <p v-if="form.errors.donor_name" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.donor_name }}</p>
+                        <p v-if="form.errors.donor_name" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                            {{ form.errors.donor_name }}
+                        </p>
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
-                        <div>
+                        <div data-error-wrapper>
                             <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="takjil_phone">
                                 No. WhatsApp <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="takjil_phone"
                                 v-model="form.phone"
+                                data-error-key="phone"
+                                :aria-invalid="Boolean(form.errors.phone)"
                                 type="tel"
                                 required
                                 placeholder="081234567890"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                                :class="[
+                                    'min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm tabular-nums outline-none',
+                                    form.errors.phone ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="form.errors.phone" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.phone }}</p>
+                            <p v-if="form.errors.phone" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                                {{ form.errors.phone }}
+                            </p>
                         </div>
 
-                        <div>
+                        <div data-error-wrapper>
                             <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="portion_count">
                                 Perkiraan Porsi <span class="text-[#DC2626]">*</span>
                             </label>
                             <input
                                 id="portion_count"
                                 v-model="form.portion_count"
+                                data-error-key="portion_count"
+                                :aria-invalid="Boolean(form.errors.portion_count)"
                                 type="number"
                                 min="1"
                                 required
                                 placeholder="Contoh: 50"
-                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] px-3.5 text-sm tabular-nums outline-none focus:border-[#065F46]"
+                                :class="[
+                                    'min-h-11 w-full rounded-xl border bg-white px-3.5 text-sm tabular-nums outline-none',
+                                    form.errors.portion_count ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="form.errors.portion_count" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.portion_count }}</p>
+                            <p v-if="form.errors.portion_count" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                                {{ form.errors.portion_count }}
+                            </p>
                         </div>
                     </div>
 
-                    <div>
+                    <div data-error-wrapper>
                         <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="takjil_address">
                             Alamat Lengkap <span class="text-[#DC2626]">*</span>
                         </label>
                         <textarea
                             id="takjil_address"
                             v-model="form.address"
+                            data-error-key="address"
+                            :aria-invalid="Boolean(form.errors.address)"
                             rows="2"
                             required
                             placeholder="Contoh: Jl. Kenanga No. 8, RT 02/05"
-                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                            :class="[
+                                'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm outline-none',
+                                form.errors.address ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                            ]"
                         />
-                        <p v-if="form.errors.address" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.address }}</p>
+                        <p v-if="form.errors.address" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                            {{ form.errors.address }}
+                        </p>
                         <p class="mt-1 text-[11px] text-[#78716C]">Hanya untuk koordinasi panitia, tidak ditampilkan ke publik.</p>
                     </div>
 
-                    <div>
+                    <div data-error-wrapper>
                         <p class="mb-1.5 text-xs font-bold text-[#1C1917]">
                             Metode Penyerahan Takjil <span class="text-[#DC2626]">*</span>
                         </p>
-                        <div class="grid grid-cols-2 gap-2">
+                        <div
+                            data-error-key="delivery_method"
+                            :aria-invalid="Boolean(form.errors.delivery_method)"
+                            tabindex="-1"
+                            class="grid grid-cols-2 gap-2 rounded-xl outline-none"
+                            :class="
+                                form.errors.delivery_method
+                                    ? 'border border-[#DC2626] p-1 ring-2 ring-[#DC2626]/20'
+                                    : ''
+                            "
+                        >
                             <button
                                 type="button"
                                 class="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition"
@@ -464,22 +526,31 @@ onUnmounted(() => {
                                 Diambil Panitia
                             </button>
                         </div>
-                        <p v-if="form.errors.delivery_method" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.delivery_method }}</p>
+                        <p v-if="form.errors.delivery_method" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                            {{ form.errors.delivery_method }}
+                        </p>
                     </div>
 
-                    <div>
+                    <div data-error-wrapper>
                         <label class="mb-1 block text-xs font-bold text-[#1C1917]" for="menu_note">
                             Catatan Menu <span class="text-[#DC2626]">*</span>
                         </label>
                         <textarea
                             id="menu_note"
                             v-model="form.menu_note"
+                            data-error-key="menu_note"
+                            :aria-invalid="Boolean(form.errors.menu_note)"
                             rows="2"
                             required
                             placeholder="Contoh: Kolak, kurma, dan air mineral"
-                            class="w-full rounded-xl border border-[#E7E5E4] px-3.5 py-2.5 text-sm outline-none focus:border-[#065F46]"
+                            :class="[
+                                'w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm outline-none',
+                                form.errors.menu_note ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                            ]"
                         />
-                        <p v-if="form.errors.menu_note" class="mt-1 text-xs text-[#DC2626]">{{ form.errors.menu_note }}</p>
+                        <p v-if="form.errors.menu_note" data-field-error class="mt-1 text-xs font-medium text-[#DC2626]">
+                            {{ form.errors.menu_note }}
+                        </p>
                         <p class="mt-1 text-[11px] text-[#78716C]">
                             Catatan menu bersifat internal dan <strong>hanya ditampilkan ke panitia/pengurus</strong>.
                         </p>

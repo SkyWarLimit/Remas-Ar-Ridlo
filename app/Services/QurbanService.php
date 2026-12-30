@@ -96,6 +96,10 @@ class QurbanService
             ? data_get($period->settings, 'qurban_prices')
             : [];
 
+        $paymentSettings = $this->getPaymentSettings();
+        $fallbackMinDpShare = $paymentSettings['min_dp_per_share'];
+        $fallbackMinDpGoat = $paymentSettings['min_dp_per_whole_goat'];
+
         $variants = [
             $this->buildVariantPayload(
                 key: 'sapi_hitam',
@@ -105,6 +109,8 @@ class QurbanService
                 wholePrice: $this->nullableInt(data_get($prices, 'sapi_hitam.whole_price')),
                 sharePrice: $this->nullableInt(data_get($prices, 'sapi_hitam.share_price')),
                 isStandard: true,
+                minDp: $this->nullableInt(data_get($prices, 'sapi_hitam.min_dp')),
+                fallbackMinDp: $fallbackMinDpShare,
             ),
             $this->buildVariantPayload(
                 key: 'sapi_coklat',
@@ -114,6 +120,8 @@ class QurbanService
                 wholePrice: $this->nullableInt(data_get($prices, 'sapi_coklat.whole_price')),
                 sharePrice: $this->nullableInt(data_get($prices, 'sapi_coklat.share_price')),
                 isStandard: true,
+                minDp: $this->nullableInt(data_get($prices, 'sapi_coklat.min_dp')),
+                fallbackMinDp: $fallbackMinDpShare,
             ),
             $this->buildVariantPayload(
                 key: 'kambing',
@@ -123,6 +131,8 @@ class QurbanService
                 wholePrice: $this->nullableInt(data_get($prices, 'kambing.whole_price')),
                 sharePrice: null,
                 isStandard: true,
+                minDp: $this->nullableInt(data_get($prices, 'kambing.min_dp')),
+                fallbackMinDp: $fallbackMinDpGoat,
             ),
         ];
 
@@ -145,6 +155,10 @@ class QurbanService
                     ? max(1, min(20, (int) ($item['max_shares'] ?? 7)))
                     : 1;
 
+                $fallbackCustomMinDp = $kind === QurbanAnimalType::Sapi->value
+                    ? $fallbackMinDpShare
+                    : $fallbackMinDpGoat;
+
                 $variants[] = $this->buildVariantPayload(
                     key: $key,
                     name: $name,
@@ -153,6 +167,8 @@ class QurbanService
                     wholePrice: $this->nullableInt($item['whole_price'] ?? null),
                     sharePrice: $maxShares > 1 ? $this->nullableInt($item['share_price'] ?? null) : null,
                     isStandard: false,
+                    minDp: $this->nullableInt($item['min_dp'] ?? null),
+                    fallbackMinDp: $fallbackCustomMinDp,
                 );
             }
         }
@@ -803,9 +819,11 @@ class QurbanService
         if ($paymentPlan === 'on_site') {
             $declaredAmount = null;
         } elseif ($paymentPlan === 'dp') {
-            $minDp = $animalType === QurbanAnimalType::Sapi
-                ? $paymentSettings['min_dp_per_share'] * $totalShares
-                : $paymentSettings['min_dp_per_whole_goat'] * $totalShares;
+            $dpMultiplier = ($registrationMode === 'whole' && $animalType === QurbanAnimalType::Sapi)
+                ? (int) $variant['max_shares']
+                : $totalShares;
+            $unitMinDp = max(0, (int) ($variant['effective_min_dp'] ?? 0));
+            $minDp = $unitMinDp * $dpMultiplier;
 
             if (! $isWalkIn && $paymentProof === null) {
                 throw new DomainException('Bukti pembayaran DP wajib diunggah.');
@@ -817,7 +835,15 @@ class QurbanService
 
             if (! $isWalkIn && $minDp > 0 && $declaredAmount < $minDp) {
                 $formatted = 'Rp'.number_format($minDp, 0, ',', '.');
-                throw new DomainException("Nominal DP minimal untuk {$totalShares} bagian adalah {$formatted}.");
+                $unitLabel = $animalType === QurbanAnimalType::Sapi && $registrationMode === 'whole'
+                    ? ($dpMultiplier > 1
+                        ? "1 ekor utuh {$variant['name']} ({$dpMultiplier} bagian)"
+                        : "1 ekor utuh {$variant['name']}")
+                    : ($animalType === QurbanAnimalType::Sapi
+                        ? "{$totalShares} bagian {$variant['name']}"
+                        : "{$totalShares} ekor {$variant['name']}");
+
+                throw new DomainException("Nominal DP minimal untuk {$unitLabel} adalah {$formatted}.");
             }
         } elseif ($paymentPlan === 'full') {
             if (! $isWalkIn && $paymentMethod === 'transfer' && $paymentProof === null) {
@@ -1421,13 +1447,28 @@ class QurbanService
         int $maxShares,
         ?int $wholePrice,
         ?int $sharePrice,
-        bool $isStandard
+        bool $isStandard,
+        ?int $minDp = null,
+        ?int $fallbackMinDp = null
     ): array {
         $effectiveSharePrice = $sharePrice;
         if ($maxShares > 1 && ($effectiveSharePrice === null || $effectiveSharePrice <= 0) && $wholePrice !== null && $wholePrice > 0) {
             $effectiveSharePrice = (int) round($wholePrice / $maxShares);
         } elseif ($maxShares === 1) {
             $effectiveSharePrice = $wholePrice;
+        }
+
+        $effectiveMinDp = $minDp !== null
+            ? max(0, $minDp)
+            : max(0, $fallbackMinDp ?? 0);
+
+        if (
+            $minDp === null
+            && $effectiveSharePrice !== null
+            && $effectiveSharePrice > 0
+            && $effectiveMinDp > $effectiveSharePrice
+        ) {
+            $effectiveMinDp = $effectiveSharePrice;
         }
 
         $type = QurbanAnimalType::from($animalKind);
@@ -1441,6 +1482,8 @@ class QurbanService
             'whole_price' => $wholePrice,
             'share_price' => $maxShares > 1 ? $sharePrice : null,
             'effective_share_price' => $effectiveSharePrice,
+            'min_dp' => $minDp !== null ? max(0, $minDp) : null,
+            'effective_min_dp' => $effectiveMinDp,
             'is_standard' => $isStandard,
         ];
     }
@@ -1462,6 +1505,8 @@ class QurbanService
                 wholePrice: null,
                 sharePrice: null,
                 isStandard: false,
+                minDp: null,
+                fallbackMinDp: null,
             );
         }
     }

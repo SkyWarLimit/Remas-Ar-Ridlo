@@ -359,8 +359,8 @@ class PeriodController extends Controller
                 }
 
                 $maxShares = $animalKind === 'sapi'
-                ? max(1, min(20, (int) ($item['max_shares'] ?? 7)))
-                : 1;
+                    ? max(1, min(20, (int) ($item['max_shares'] ?? 7)))
+                    : 1;
                 $baseKey = trim((string) ($item['key'] ?? ''));
                 $key = $baseKey !== '' ? Str::slug($baseKey, '_') : Str::slug($name, '_');
                 if ($key === '') {
@@ -382,6 +382,7 @@ class PeriodController extends Controller
                     'max_shares' => $maxShares,
                     'whole_price' => $this->toNullableInt($item['whole_price'] ?? null),
                     'share_price' => $maxShares > 1 ? $this->toNullableInt($item['share_price'] ?? null) : null,
+                    'min_dp' => $this->toNullableInt($item['min_dp'] ?? null),
                 ];
             }
 
@@ -390,13 +391,16 @@ class PeriodController extends Controller
                     'sapi_hitam' => [
                         'whole_price' => $this->toNullableInt(data_get($prices, 'sapi_hitam.whole_price')),
                         'share_price' => $this->toNullableInt(data_get($prices, 'sapi_hitam.share_price')),
+                        'min_dp' => $this->toNullableInt(data_get($prices, 'sapi_hitam.min_dp')),
                     ],
                     'sapi_coklat' => [
                         'whole_price' => $this->toNullableInt(data_get($prices, 'sapi_coklat.whole_price')),
                         'share_price' => $this->toNullableInt(data_get($prices, 'sapi_coklat.share_price')),
+                        'min_dp' => $this->toNullableInt(data_get($prices, 'sapi_coklat.min_dp')),
                     ],
                     'kambing' => [
                         'whole_price' => $this->toNullableInt(data_get($prices, 'kambing.whole_price')),
+                        'min_dp' => $this->toNullableInt(data_get($prices, 'kambing.min_dp')),
                     ],
                 ],
                 'qurban_custom_variants' => $customVariants,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
+    AlertCircle,
     CalendarRange,
     CheckCircle2,
     Pencil,
@@ -17,6 +18,7 @@ import { formatDate, formatKg, formatRupiah } from '@/lib/format';
 interface QurbanVariantPrice {
     whole_price: number | null;
     share_price?: number | null;
+    min_dp?: number | null;
 }
 
 interface QurbanCustomVariant {
@@ -26,6 +28,7 @@ interface QurbanCustomVariant {
     max_shares: number;
     whole_price: number | null;
     share_price: number | null;
+    min_dp: number | null;
 }
 
 interface PeriodSettings {
@@ -35,7 +38,7 @@ interface PeriodSettings {
     qurban_prices?: {
         sapi_hitam?: QurbanVariantPrice;
         sapi_coklat?: QurbanVariantPrice;
-        kambing?: { whole_price: number | null };
+        kambing?: { whole_price: number | null; min_dp?: number | null };
     };
     qurban_custom_variants?: QurbanCustomVariant[];
 }
@@ -77,6 +80,16 @@ const toNullableNum = (val: unknown): number | null => {
     const n = Number(val);
     return Number.isFinite(n) ? n : null;
 };
+const hasValue = (val: number | null | undefined): val is number =>
+    val !== null && val !== undefined && Number.isFinite(Number(val));
+const formatMinDp = (val: number | null | undefined, isShare: boolean): string => {
+    if (!hasValue(val)) return '—';
+    const num = Number(val);
+    if (num <= 0) return 'Tanpa min. DP';
+    return `Min. DP ${formatRupiah(num)}${isShare ? '/bag' : '/ekor'}`;
+};
+const formatPriceOrDash = (val: number | null | undefined): string =>
+    hasValue(val) ? formatRupiah(Number(val)) : '—';
 
 const modalOpen = ref(false);
 const editingItem = ref<PeriodItem | null>(null);
@@ -89,13 +102,16 @@ const defaultSettings = () => ({
         sapi_hitam: {
             whole_price: null as number | null,
             share_price: null as number | null,
+            min_dp: null as number | null,
         },
         sapi_coklat: {
             whole_price: null as number | null,
             share_price: null as number | null,
+            min_dp: null as number | null,
         },
         kambing: {
             whole_price: null as number | null,
+            min_dp: null as number | null,
         },
     },
     qurban_custom_variants: [] as QurbanCustomVariant[],
@@ -113,13 +129,16 @@ const hydrateSettings = (source: PeriodSettings | null | undefined) => {
             sapi_hitam: {
                 whole_price: toNullableNum(source.qurban_prices?.sapi_hitam?.whole_price),
                 share_price: toNullableNum(source.qurban_prices?.sapi_hitam?.share_price),
+                min_dp: toNullableNum(source.qurban_prices?.sapi_hitam?.min_dp),
             },
             sapi_coklat: {
                 whole_price: toNullableNum(source.qurban_prices?.sapi_coklat?.whole_price),
                 share_price: toNullableNum(source.qurban_prices?.sapi_coklat?.share_price),
+                min_dp: toNullableNum(source.qurban_prices?.sapi_coklat?.min_dp),
             },
             kambing: {
                 whole_price: toNullableNum(source.qurban_prices?.kambing?.whole_price),
+                min_dp: toNullableNum(source.qurban_prices?.kambing?.min_dp),
             },
         },
         qurban_custom_variants: Array.isArray(source.qurban_custom_variants)
@@ -139,6 +158,7 @@ const hydrateSettings = (source: PeriodSettings | null | undefined) => {
                       max_shares: maxShares,
                       whole_price: toNullableNum(v.whole_price),
                       share_price: maxShares > 1 ? toNullableNum(v.share_price) : null,
+                      min_dp: toNullableNum(v.min_dp),
                   };
               })
             : [],
@@ -213,6 +233,7 @@ const addCustomVariant = () => {
         max_shares: 1,
         whole_price: null,
         share_price: null,
+        min_dp: null,
     });
 };
 
@@ -230,26 +251,27 @@ const onVariantKindChange = (variant: QurbanCustomVariant) => {
 };
 
 const errorsMap = computed(() => form.errors as Record<string, string>);
+const firstErrorMessage = computed(() => Object.values(errorsMap.value)[0] ?? null);
 
 const submitForm = () => {
     const cleanTransform = (data: ReturnType<typeof form.data>) => {
         if (data.type === 'idul_adha') {
-            const customVariants = (data.settings.qurban_custom_variants ?? [])
-                .filter((v) => v.name.trim() !== '')
-                .map((v) => {
-                    const maxShares =
-                        v.animal_kind === 'sapi'
-                            ? Math.max(1, Math.min(20, Number(v.max_shares) || 7))
-                            : 1;
-                    return {
-                        key: v.key || null,
-                        name: v.name.trim(),
-                        animal_kind: v.animal_kind,
-                        max_shares: maxShares,
-                        whole_price: toNullableNum(v.whole_price),
-                        share_price: maxShares > 1 ? toNullableNum(v.share_price) : null,
-                    };
-                });
+            // Tidak memfilter baris nama kosong agar indeks error validasi tetap 1:1 dengan UI.
+            const customVariants = (data.settings.qurban_custom_variants ?? []).map((v) => {
+                const maxShares =
+                    v.animal_kind === 'sapi'
+                        ? Math.max(1, Math.min(20, Number(v.max_shares) || 7))
+                        : 1;
+                return {
+                    key: v.key || null,
+                    name: String(v.name ?? '').trim(),
+                    animal_kind: v.animal_kind,
+                    max_shares: maxShares,
+                    whole_price: toNullableNum(v.whole_price),
+                    share_price: maxShares > 1 ? toNullableNum(v.share_price) : null,
+                    min_dp: toNullableNum(v.min_dp),
+                };
+            });
 
             return {
                 name: data.name,
@@ -262,13 +284,16 @@ const submitForm = () => {
                         sapi_hitam: {
                             whole_price: toNullableNum(data.settings.qurban_prices.sapi_hitam.whole_price),
                             share_price: toNullableNum(data.settings.qurban_prices.sapi_hitam.share_price),
+                            min_dp: toNullableNum(data.settings.qurban_prices.sapi_hitam.min_dp),
                         },
                         sapi_coklat: {
                             whole_price: toNullableNum(data.settings.qurban_prices.sapi_coklat.whole_price),
                             share_price: toNullableNum(data.settings.qurban_prices.sapi_coklat.share_price),
+                            min_dp: toNullableNum(data.settings.qurban_prices.sapi_coklat.min_dp),
                         },
                         kambing: {
                             whole_price: toNullableNum(data.settings.qurban_prices.kambing.whole_price),
+                            min_dp: toNullableNum(data.settings.qurban_prices.kambing.min_dp),
                         },
                     },
                     qurban_custom_variants: customVariants,
@@ -340,15 +365,18 @@ const deletePeriod = (item: PeriodItem) => {
     router.delete(`/periode/${item.id}`, { preserveScroll: true });
 };
 
-const hasAnyQurbanPrice = (item: PeriodItem) => {
+const hasAnyQurbanStandardConfig = (item: PeriodItem) => {
     const p = item.settings?.qurban_prices;
     if (!p) return false;
-    return Boolean(
-        p.sapi_hitam?.whole_price ||
-            p.sapi_hitam?.share_price ||
-            p.sapi_coklat?.whole_price ||
-            p.sapi_coklat?.share_price ||
-            p.kambing?.whole_price,
+    return (
+        hasValue(p.sapi_hitam?.whole_price) ||
+        hasValue(p.sapi_hitam?.share_price) ||
+        hasValue(p.sapi_hitam?.min_dp) ||
+        hasValue(p.sapi_coklat?.whole_price) ||
+        hasValue(p.sapi_coklat?.share_price) ||
+        hasValue(p.sapi_coklat?.min_dp) ||
+        hasValue(p.kambing?.whole_price) ||
+        hasValue(p.kambing?.min_dp)
     );
 };
 </script>
@@ -362,7 +390,7 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                 <div>
                     <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">Periode Kegiatan</h2>
                     <p class="mt-0.5 text-sm text-[#57534E]">
-                        Atur periode aktif (Ramadan atau Idul Adha) beserta nominal standar zakat atau harga varian qurban.
+                        Atur periode aktif (Ramadan atau Idul Adha) beserta nominal standar zakat atau harga &amp; minimal DP varian qurban.
                     </p>
                 </div>
                 <button
@@ -433,39 +461,65 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                             </div>
                         </div>
 
-                        <!-- Harga Standar Qurban (Khusus Idul Adha) -->
+                        <!-- Harga & Minimal DP Qurban (Khusus Idul Adha) -->
                         <div v-else class="space-y-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3 text-xs">
-                            <p class="text-[10px] font-bold text-[#065F46] uppercase">Standar Harga Qurban</p>
-                            <div v-if="hasAnyQurbanPrice(item)" class="grid gap-1.5 text-[#1C1917] tabular-nums">
-                                <div class="flex items-center justify-between gap-2">
+                            <p class="text-[10px] font-bold text-[#065F46] uppercase">Standar Harga &amp; Minimal DP Qurban</p>
+                            <div v-if="hasAnyQurbanStandardConfig(item)" class="grid gap-2 text-[#1C1917] tabular-nums">
+                                <div class="flex items-start justify-between gap-2">
                                     <span class="font-semibold">Sapi Hitam</span>
-                                    <span class="text-right">
-                                        {{ item.settings?.qurban_prices?.sapi_hitam?.whole_price ? formatRupiah(item.settings.qurban_prices.sapi_hitam.whole_price) : '—' }}
-                                        <template v-if="item.settings?.qurban_prices?.sapi_hitam?.share_price">
-                                            <span class="text-[#78716C]"> • </span>
-                                            <span class="text-[#065F46]">{{ formatRupiah(item.settings.qurban_prices.sapi_hitam.share_price) }}/bag</span>
-                                        </template>
-                                    </span>
+                                    <div class="text-right">
+                                        <div>
+                                            {{ formatPriceOrDash(item.settings?.qurban_prices?.sapi_hitam?.whole_price) }}
+                                            <template v-if="hasValue(item.settings?.qurban_prices?.sapi_hitam?.share_price)">
+                                                <span class="text-[#78716C]"> • </span>
+                                                <span class="text-[#065F46]">
+                                                    {{ formatPriceOrDash(item.settings?.qurban_prices?.sapi_hitam?.share_price) }}/bag
+                                                </span>
+                                            </template>
+                                        </div>
+                                        <p
+                                            v-if="hasValue(item.settings?.qurban_prices?.sapi_hitam?.min_dp)"
+                                            class="text-[11px] font-semibold text-[#B45309]"
+                                        >
+                                            {{ formatMinDp(item.settings?.qurban_prices?.sapi_hitam?.min_dp, true) }}
+                                        </p>
+                                    </div>
                                 </div>
-                                <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-start justify-between gap-2">
                                     <span class="font-semibold">Sapi Coklat</span>
-                                    <span class="text-right">
-                                        {{ item.settings?.qurban_prices?.sapi_coklat?.whole_price ? formatRupiah(item.settings.qurban_prices.sapi_coklat.whole_price) : '—' }}
-                                        <template v-if="item.settings?.qurban_prices?.sapi_coklat?.share_price">
-                                            <span class="text-[#78716C]"> • </span>
-                                            <span class="text-[#065F46]">{{ formatRupiah(item.settings.qurban_prices.sapi_coklat.share_price) }}/bag</span>
-                                        </template>
-                                    </span>
+                                    <div class="text-right">
+                                        <div>
+                                            {{ formatPriceOrDash(item.settings?.qurban_prices?.sapi_coklat?.whole_price) }}
+                                            <template v-if="hasValue(item.settings?.qurban_prices?.sapi_coklat?.share_price)">
+                                                <span class="text-[#78716C]"> • </span>
+                                                <span class="text-[#065F46]">
+                                                    {{ formatPriceOrDash(item.settings?.qurban_prices?.sapi_coklat?.share_price) }}/bag
+                                                </span>
+                                            </template>
+                                        </div>
+                                        <p
+                                            v-if="hasValue(item.settings?.qurban_prices?.sapi_coklat?.min_dp)"
+                                            class="text-[11px] font-semibold text-[#B45309]"
+                                        >
+                                            {{ formatMinDp(item.settings?.qurban_prices?.sapi_coklat?.min_dp, true) }}
+                                        </p>
+                                    </div>
                                 </div>
-                                <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-start justify-between gap-2">
                                     <span class="font-semibold">Kambing</span>
-                                    <span>
-                                        {{ item.settings?.qurban_prices?.kambing?.whole_price ? formatRupiah(item.settings.qurban_prices.kambing.whole_price) : '—' }}
-                                    </span>
+                                    <div class="text-right">
+                                        <div>{{ formatPriceOrDash(item.settings?.qurban_prices?.kambing?.whole_price) }}</div>
+                                        <p
+                                            v-if="hasValue(item.settings?.qurban_prices?.kambing?.min_dp)"
+                                            class="text-[11px] font-semibold text-[#B45309]"
+                                        >
+                                            {{ formatMinDp(item.settings?.qurban_prices?.kambing?.min_dp, false) }}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                             <p v-else class="text-[#065F46]/90">
-                                Belum ada harga standar yang diisi. Klik <strong>Edit</strong> untuk mengatur harga varian hewan.
+                                Belum ada harga atau minimal DP standar yang diisi. Klik <strong>Edit</strong> untuk mengatur varian hewan.
                             </p>
 
                             <div
@@ -479,9 +533,12 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                     <span
                                         v-for="(v, idx) in item.settings.qurban_custom_variants"
                                         :key="v.key ?? idx"
-                                        class="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1C1917] ring-1 ring-[#A7F3D0]"
+                                        class="inline-flex flex-wrap items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1C1917] ring-1 ring-[#A7F3D0]"
                                     >
-                                        {{ v.name }} ({{ v.max_shares }} slot)
+                                        <span>{{ v.name }} ({{ v.max_shares }} slot)</span>
+                                        <span v-if="hasValue(v.min_dp)" class="text-[#B45309] tabular-nums">
+                                            • {{ formatMinDp(v.min_dp, v.max_shares > 1) }}
+                                        </span>
                                     </span>
                                 </div>
                             </div>
@@ -547,13 +604,23 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                     <button
                         type="button"
                         class="rounded-lg p-1 text-[#57534E] hover:bg-[#F5F5F4]"
+                        aria-label="Tutup modal"
                         @click="modalOpen = false"
                     >
                         <X class="h-5 w-5" />
                     </button>
                 </div>
 
-                <form class="space-y-4" @submit.prevent="submitForm">
+                <form class="space-y-4" novalidate @submit.prevent="submitForm">
+                    <!-- Ringkasan Error Validasi -->
+                    <div
+                        v-if="form.hasErrors && firstErrorMessage"
+                        class="flex items-start gap-2 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]"
+                    >
+                        <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>Periksa kembali input Anda: {{ firstErrorMessage }}</span>
+                    </div>
+
                     <!-- Banner Auto-Suggest (khusus create) -->
                     <div
                         v-if="currentSuggestion?.source_period_name"
@@ -584,6 +651,7 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                             >
                                 <option v-for="t in periodTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
                             </select>
+                            <p v-if="form.errors.type" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.type }}</p>
                         </div>
 
                         <div>
@@ -607,6 +675,7 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                 type="date"
                                 class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm focus:border-[#065F46] focus:outline-none"
                             />
+                            <p v-if="form.errors.start_date" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.start_date }}</p>
                         </div>
                         <div>
                             <label class="mb-1 block text-xs font-semibold text-[#57534E]">Tanggal Selesai</label>
@@ -618,6 +687,8 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                             <p v-if="form.errors.end_date" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.end_date }}</p>
                         </div>
                     </div>
+
+                    <p v-if="errorsMap['settings']" class="text-xs text-[#B91C1C]">{{ errorsMap['settings'] }}</p>
 
                     <!-- Standar Nominal Khusus Ramadan -->
                     <div
@@ -632,29 +703,38 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                     v-model.number="form.settings.beras_per_jiwa_kg"
                                     type="number"
                                     step="0.01"
-                                    min="0.1"
+                                    min="0.01"
                                     class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm tabular-nums"
                                 />
+                                <p v-if="errorsMap['settings.beras_per_jiwa_kg']" class="mt-1 text-[11px] text-[#B91C1C]">
+                                    {{ errorsMap['settings.beras_per_jiwa_kg'] }}
+                                </p>
                             </div>
                             <div>
                                 <label class="mb-1 block text-[11px] font-semibold text-[#57534E]">Uang/Jiwa (Rp)</label>
                                 <input
                                     v-model.number="form.settings.uang_per_jiwa"
                                     type="number"
-                                    step="500"
+                                    step="1"
                                     min="1000"
                                     class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm tabular-nums"
                                 />
+                                <p v-if="errorsMap['settings.uang_per_jiwa']" class="mt-1 text-[11px] text-[#B91C1C]">
+                                    {{ errorsMap['settings.uang_per_jiwa'] }}
+                                </p>
                             </div>
                             <div>
                                 <label class="mb-1 block text-[11px] font-semibold text-[#57534E]">Fidyah/Hari (Rp)</label>
                                 <input
                                     v-model.number="form.settings.fidyah_per_hari"
                                     type="number"
-                                    step="500"
+                                    step="1"
                                     min="1000"
                                     class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm tabular-nums"
                                 />
+                                <p v-if="errorsMap['settings.fidyah_per_hari']" class="mt-1 text-[11px] text-[#B91C1C]">
+                                    {{ errorsMap['settings.fidyah_per_hari'] }}
+                                </p>
                             </div>
                         </div>
                     </div>
@@ -662,95 +742,143 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                     <!-- Pengaturan Khusus Idul Adha -->
                     <div v-else class="space-y-4 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/40 p-4">
                         <div>
-                            <p class="text-xs font-bold text-[#065F46] uppercase">Harga 3 Varian Standar (Opsional)</p>
+                            <p class="text-xs font-bold text-[#065F46] uppercase">Harga &amp; Minimal DP — 3 Varian Standar (Opsional)</p>
                             <p class="mt-0.5 text-[11px] text-[#57534E]">
-                                Kosongkan jika belum ditentukan. Minimal Rp100.000 per ekor dan Rp10.000 per bagian.
+                                Minimal harga Rp100.000/ekor dan Rp10.000/bagian. Minimal DP dihitung <strong>per bagian</strong> untuk sapi patungan (otomatis dikali slot saat 1 ekor utuh) dan <strong>per ekor</strong> untuk kambing/domba. Isi <strong>0</strong> untuk tanpa batas minimal DP; kosongkan jika ingin memakai fallback default lama.
                             </p>
                         </div>
 
                         <div class="grid gap-3">
                             <!-- Sapi Hitam -->
-                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr_1fr] sm:items-center">
+                            <div class="space-y-2 rounded-xl border border-[#E7E5E4] bg-white p-3">
                                 <p class="text-xs font-bold text-[#1C1917]">Sapi Hitam</p>
-                                <div>
-                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
-                                    <input
-                                        v-model.number="form.settings.qurban_prices.sapi_hitam.whole_price"
-                                        type="number"
-                                        min="100000"
-                                        step="50000"
-                                        placeholder="mis. 21000000"
-                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
-                                    />
-                                    <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
-                                        {{ errorsMap['settings.qurban_prices.sapi_hitam.whole_price'] }}
-                                    </p>
-                                </div>
-                                <div>
-                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
-                                    <input
-                                        v-model.number="form.settings.qurban_prices.sapi_hitam.share_price"
-                                        type="number"
-                                        min="10000"
-                                        step="10000"
-                                        placeholder="mis. 3000000"
-                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
-                                    />
-                                    <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
-                                        {{ errorsMap['settings.qurban_prices.sapi_hitam.share_price'] }}
-                                    </p>
+                                <div class="grid gap-2 sm:grid-cols-3">
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_hitam.whole_price"
+                                            type="number"
+                                            min="100000"
+                                            step="1"
+                                            placeholder="mis. 21000000"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_hitam.whole_price'] }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_hitam.share_price"
+                                            type="number"
+                                            min="10000"
+                                            step="1"
+                                            placeholder="mis. 3000000"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_hitam.share_price'] }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#B45309]">Min. DP / Bagian (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_hitam.min_dp"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            placeholder="0 = bebas"
+                                            class="min-h-9 w-full rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/50 px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.min_dp']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_hitam.min_dp'] }}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
 
                             <!-- Sapi Coklat -->
-                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr_1fr] sm:items-center">
+                            <div class="space-y-2 rounded-xl border border-[#E7E5E4] bg-white p-3">
                                 <p class="text-xs font-bold text-[#1C1917]">Sapi Coklat</p>
-                                <div>
-                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
-                                    <input
-                                        v-model.number="form.settings.qurban_prices.sapi_coklat.whole_price"
-                                        type="number"
-                                        min="100000"
-                                        step="50000"
-                                        placeholder="mis. 24500000"
-                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
-                                    />
-                                    <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
-                                        {{ errorsMap['settings.qurban_prices.sapi_coklat.whole_price'] }}
-                                    </p>
-                                </div>
-                                <div>
-                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
-                                    <input
-                                        v-model.number="form.settings.qurban_prices.sapi_coklat.share_price"
-                                        type="number"
-                                        min="10000"
-                                        step="10000"
-                                        placeholder="mis. 3500000"
-                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
-                                    />
-                                    <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
-                                        {{ errorsMap['settings.qurban_prices.sapi_coklat.share_price'] }}
-                                    </p>
+                                <div class="grid gap-2 sm:grid-cols-3">
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_coklat.whole_price"
+                                            type="number"
+                                            min="100000"
+                                            step="1"
+                                            placeholder="mis. 24500000"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_coklat.whole_price'] }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_coklat.share_price"
+                                            type="number"
+                                            min="10000"
+                                            step="1"
+                                            placeholder="mis. 3500000"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_coklat.share_price'] }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#B45309]">Min. DP / Bagian (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.sapi_coklat.min_dp"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            placeholder="0 = bebas"
+                                            class="min-h-9 w-full rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/50 px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.min_dp']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.sapi_coklat.min_dp'] }}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
 
                             <!-- Kambing -->
-                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr] sm:items-center">
+                            <div class="space-y-2 rounded-xl border border-[#E7E5E4] bg-white p-3">
                                 <p class="text-xs font-bold text-[#1C1917]">Kambing</p>
-                                <div>
-                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
-                                    <input
-                                        v-model.number="form.settings.qurban_prices.kambing.whole_price"
-                                        type="number"
-                                        min="100000"
-                                        step="50000"
-                                        placeholder="mis. 3000000"
-                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
-                                    />
-                                    <p v-if="errorsMap['settings.qurban_prices.kambing.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
-                                        {{ errorsMap['settings.qurban_prices.kambing.whole_price'] }}
-                                    </p>
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.kambing.whole_price"
+                                            type="number"
+                                            min="100000"
+                                            step="1"
+                                            placeholder="mis. 3000000"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.kambing.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.kambing.whole_price'] }}
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#B45309]">Min. DP / Ekor (Rp)</label>
+                                        <input
+                                            v-model.number="form.settings.qurban_prices.kambing.min_dp"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            placeholder="0 = bebas"
+                                            class="min-h-9 w-full rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/50 px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap['settings.qurban_prices.kambing.min_dp']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap['settings.qurban_prices.kambing.min_dp'] }}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -771,6 +899,10 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                     <Plus class="h-3.5 w-3.5" /> Tambah Varian
                                 </button>
                             </div>
+
+                            <p v-if="errorsMap['settings.qurban_custom_variants']" class="text-[11px] text-[#B91C1C]">
+                                {{ errorsMap['settings.qurban_custom_variants'] }}
+                            </p>
 
                             <p v-if="form.settings.qurban_custom_variants.length === 0" class="text-xs text-[#78716C] italic">
                                 Belum ada varian tambahan.
@@ -820,6 +952,7 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                                 required
                                                 min="1"
                                                 max="20"
+                                                step="1"
                                                 :disabled="variant.animal_kind !== 'sapi'"
                                                 class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2 text-xs tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
                                             />
@@ -838,14 +971,14 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                     </button>
                                 </div>
 
-                                <div class="grid gap-2 sm:grid-cols-2">
+                                <div class="grid gap-2" :class="variant.max_shares > 1 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
                                     <div>
                                         <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
                                         <input
                                             v-model.number="variant.whole_price"
                                             type="number"
                                             min="100000"
-                                            step="50000"
+                                            step="1"
                                             placeholder="Opsional"
                                             class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
                                         />
@@ -859,7 +992,7 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                             v-model.number="variant.share_price"
                                             type="number"
                                             min="10000"
-                                            step="10000"
+                                            step="1"
                                             placeholder="Opsional"
                                             class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
                                         />
@@ -867,19 +1000,38 @@ const hasAnyQurbanPrice = (item: PeriodItem) => {
                                             {{ errorsMap[`settings.qurban_custom_variants.${idx}.share_price`] }}
                                         </p>
                                     </div>
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#B45309]">
+                                            {{ variant.max_shares > 1 ? 'Min. DP / Bagian (Rp)' : 'Min. DP / Ekor (Rp)' }}
+                                        </label>
+                                        <input
+                                            v-model.number="variant.min_dp"
+                                            type="number"
+                                            min="0"
+                                            step="1"
+                                            placeholder="0 = bebas"
+                                            class="min-h-9 w-full rounded-lg border border-[#FDE68A] bg-[#FFFBEB]/50 px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.min_dp`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap[`settings.qurban_custom_variants.${idx}.min_dp`] }}
+                                        </p>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <label class="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-[#1C1917]">
-                        <input
-                            v-model="form.is_active"
-                            type="checkbox"
-                            class="h-4 w-4 rounded accent-[#065F46]"
-                        />
-                        Aktifkan periode ini sekarang
-                    </label>
+                    <div>
+                        <label class="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-[#1C1917]">
+                            <input
+                                v-model="form.is_active"
+                                type="checkbox"
+                                class="h-4 w-4 rounded accent-[#065F46]"
+                            />
+                            Aktifkan periode ini sekarang
+                        </label>
+                        <p v-if="form.errors.is_active" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.is_active }}</p>
+                    </div>
 
                     <div class="flex justify-end gap-2 pt-2">
                         <button

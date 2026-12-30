@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v3'; // naikkan angkanya
 const SHELL_CACHE = `remas-arridlo-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `remas-arridlo-assets-${CACHE_VERSION}`;
 const OFFLINE_URL = '/offline.html';

@@ -3,15 +3,19 @@ import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import {
     AlertCircle,
     ArrowLeft,
+    CalendarClock,
+    CalendarDays,
     CheckCircle2,
     ClipboardCheck,
     Copy,
     FileText,
+    HeartHandshake,
     Info,
     Plus,
     QrCode,
     Search,
     Send,
+    Sparkles,
     Trash2,
     Upload,
     Users,
@@ -20,6 +24,11 @@ import {
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
+import {
+    FIELD_DEFAULT_CLASS,
+    FIELD_ERROR_CLASS,
+    focusFirstFormError,
+} from '@/lib/formErrorFocus';
 import { formatRupiah } from '@/lib/format';
 
 interface QurbanVariant {
@@ -31,6 +40,8 @@ interface QurbanVariant {
     whole_price: number | null;
     share_price: number | null;
     effective_share_price: number | null;
+    min_dp?: number | null;
+    effective_min_dp?: number;
     is_standard: boolean;
 }
 
@@ -50,8 +61,6 @@ interface PaymentQrisSettings {
     qris_image_url: string | null;
     qris_label: string | null;
     bank_account_info: string | null;
-    min_dp_per_share: number;
-    min_dp_per_whole_goat: number;
     allow_on_site_payment: boolean;
 }
 
@@ -97,6 +106,34 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
+const formRef = ref<HTMLFormElement | null>(null);
+
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    if (
+        props.periodMode === 'ramadan' ||
+        props.periodMode === 'idul_adha' ||
+        props.periodMode === 'off_season'
+    ) {
+        return props.periodMode;
+    }
+    const globalMode = page.props.periodMode as 'ramadan' | 'idul_adha' | 'off_season' | undefined;
+    if (globalMode === 'ramadan' || globalMode === 'idul_adha' || globalMode === 'off_season') {
+        return globalMode;
+    }
+    return props.periodActive && props.period ? 'idul_adha' : 'off_season';
+});
+
+const isIdulAdhaActive = computed(() => {
+    if (props.periodActive === false) return false;
+    return effectivePeriodMode.value === 'idul_adha' && Boolean(props.period);
+});
+
+const displayActivePeriodName = computed(
+    () =>
+        props.activePeriodName ??
+        (page.props.activePeriod as { name?: string } | null | undefined)?.name ??
+        null,
+);
 
 const flash = computed(() => (page.props.flash as Record<string, any> | undefined) ?? {});
 const submittedRef = computed<SubmittedQurbanRef | null>(
@@ -134,7 +171,7 @@ const createBlankItem = (): ParticipantFormItem => ({
 const form = useForm<{
     variant_key: string;
     registration_mode: 'patungan' | 'whole';
-    target_animal_id: number | '' ;
+    target_animal_id: number | '';
     contact_name: string;
     contact_phone: string;
     same_address: boolean;
@@ -158,6 +195,11 @@ const form = useForm<{
     payment_proof: null,
     notes: '',
 });
+
+const errorsMap = computed(() => form.errors as Record<string, string>);
+const firstErrorMessage = computed(() => Object.values(errorsMap.value)[0] ?? null);
+
+const fieldError = (key: string): string | undefined => errorsMap.value[key];
 
 const selectedVariant = computed<QurbanVariant | null>(
     () => props.variants.find((v) => v.key === form.variant_key) ?? null,
@@ -205,11 +247,33 @@ const estimatedTotal = computed<number | null>(() => {
     return v.effective_share_price * totalShares.value;
 });
 
-const minDpAmount = computed(() => {
-    const base = isSapi.value
-        ? Number(props.paymentQris.min_dp_per_share ?? 0)
-        : Number(props.paymentQris.min_dp_per_whole_goat ?? 0);
-    return Math.max(0, base) * totalShares.value;
+const variantUnitMinDp = (variant: QurbanVariant | null): number => {
+    if (!variant) return 0;
+    return Math.max(0, Number(variant.effective_min_dp ?? variant.min_dp ?? 0));
+};
+
+const dpMultiplier = computed(() => {
+    const v = selectedVariant.value;
+    if (!v) return totalShares.value;
+    if (v.animal_kind === 'sapi' && form.registration_mode === 'whole') {
+        return Math.max(1, Number(v.max_shares || 1));
+    }
+    return totalShares.value;
+});
+
+const minDpAmount = computed(() => variantUnitMinDp(selectedVariant.value) * dpMultiplier.value);
+
+const dpUnitDescription = computed(() => {
+    const v = selectedVariant.value;
+    if (!v) return `${totalShares.value} bagian`;
+    if (v.animal_kind === 'sapi' && form.registration_mode === 'whole') {
+        return v.max_shares > 1
+            ? `1 ekor utuh (${v.max_shares} bagian)`
+            : '1 ekor utuh';
+    }
+    return v.animal_kind === 'sapi'
+        ? `${totalShares.value} bagian`
+        : `${totalShares.value} ekor`;
 });
 
 const isTransferRequired = computed(() => form.payment_plan === 'dp' || form.payment_plan === 'full');
@@ -304,6 +368,8 @@ const proofIsImage = ref(false);
 const localProofError = ref('');
 const qrisZoomOpen = ref(false);
 
+const proofError = computed(() => localProofError.value || fieldError('payment_proof') || '');
+
 const clearProof = () => {
     if (proofPreviewUrl.value) {
         URL.revokeObjectURL(proofPreviewUrl.value);
@@ -312,6 +378,7 @@ const clearProof = () => {
     proofIsImage.value = false;
     localProofError.value = '';
     form.payment_proof = null;
+    form.clearErrors('payment_proof');
     if (proofInputRef.value) proofInputRef.value.value = '';
 };
 
@@ -325,10 +392,12 @@ const onProofChange = (event: Event) => {
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
     if (!allowedTypes.includes(file.type)) {
         localProofError.value = 'Format file harus JPG, PNG, WebP, atau PDF.';
+        void focusFirstFormError(formRef.value, { payment_proof: localProofError.value });
         return;
     }
     if (file.size > 4 * 1024 * 1024) {
         localProofError.value = 'Ukuran file maksimal 4 MB.';
+        void focusFirstFormError(formRef.value, { payment_proof: localProofError.value });
         return;
     }
 
@@ -364,9 +433,6 @@ const paymentPlanLabel = (plan: string): string => {
     return 'Bayar di Tempat';
 };
 
-const fieldError = (key: string): string | undefined =>
-    (form.errors as Record<string, string | undefined>)[key];
-
 const submit = () => {
     localProofError.value = '';
 
@@ -375,6 +441,7 @@ const submit = () => {
             form.payment_plan === 'dp'
                 ? 'Bukti pembayaran DP wajib diunggah.'
                 : 'Bukti pembayaran lunas wajib diunggah.';
+        void focusFirstFormError(formRef.value, { payment_proof: localProofError.value });
         return;
     }
 
@@ -409,7 +476,7 @@ const submit = () => {
         notes: data.notes || null,
     })).post('/ajukan-qurban', {
         forceFormData: true,
-        preserveScroll: false,
+        preserveScroll: true,
         onSuccess: () => {
             clearProof();
             form.reset(
@@ -424,6 +491,9 @@ const submit = () => {
             form.items = [createBlankItem()];
             form.payment_plan = 'dp';
             window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+        onError: (errors) => {
+            void focusFirstFormError(formRef.value, errors);
         },
     });
 };
@@ -441,11 +511,11 @@ onBeforeUnmount(() => {
             <!-- Header Navigation -->
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <Link
-                    href="/info-qurban"
+                    :href="isIdulAdhaActive ? '/info-qurban' : '/'"
                     class="inline-flex items-center gap-1.5 text-sm font-semibold text-[#57534E] hover:text-[#065F46]"
                 >
                     <ArrowLeft class="h-4 w-4" />
-                    Kembali ke Info Qurban
+                    {{ isIdulAdhaActive ? 'Kembali ke Info Qurban' : 'Kembali ke Beranda' }}
                 </Link>
                 <Link
                     href="/cek-qurban"
@@ -459,9 +529,10 @@ onBeforeUnmount(() => {
             <!-- Title -->
             <div class="space-y-1.5">
                 <span
+                    v-if="period && isIdulAdhaActive"
                     class="inline-flex items-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-0.5 text-xs font-bold text-[#065F46]"
                 >
-                    {{ period?.name ?? 'Layanan Qurban Mandiri' }}
+                    {{ period.name }}
                 </span>
                 <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1917] sm:text-3xl">
                     Formulir Pendaftaran Qurban
@@ -535,44 +606,79 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
-            <!-- Di luar periode Idul Adha -->
+            <!-- Inactive / Wrong Period -->
             <div
-                v-if="!periodActive"
-                class="space-y-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-6 text-center"
+                v-if="!isIdulAdhaActive"
+                class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center sm:p-10"
             >
-                <AlertCircle class="mx-auto h-8 w-8 text-[#D97706]" />
-                <h2 class="text-base font-extrabold text-[#B45309]">
-                    Pendaftaran Qurban Belum Dibuka
+                <HeartHandshake
+                    v-if="effectivePeriodMode === 'ramadan'"
+                    class="mx-auto mb-3 h-9 w-9 text-[#065F46]"
+                />
+                <CalendarClock v-else class="mx-auto mb-3 h-9 w-9 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">
+                    Layanan Qurban Sedang Tidak Aktif
                 </h2>
-                <p class="mx-auto max-w-md text-sm text-[#92400E]">
-                    Saat ini berada di luar periode aktif Idul Adha
-                    <template v-if="activePeriodName"> (periode aktif: <strong>{{ activePeriodName }}</strong>)</template>.
-                    Anda tetap dapat mengecek riwayat status pengajuan sebelumnya.
+                <p
+                    v-if="effectivePeriodMode === 'ramadan'"
+                    class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]"
+                >
+                    Saat ini periode aktif adalah <strong>{{ displayActivePeriodName || 'Ramadan' }}</strong>.
+                    Pendaftaran Qurban hanya dibuka saat periode Idul Adha — silakan akses layanan Zakat &amp; Takjil atau agenda masjid.
                 </p>
-                <div class="flex flex-wrap justify-center gap-2 pt-1">
+                <p v-else class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini belum ada periode Idul Adha yang aktif. Silakan cek <strong>Jadwal Rutin</strong> dan <strong>Event</strong>
+                    {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }} untuk kegiatan terbaru.
+                </p>
+
+                <div class="mt-5 flex flex-wrap justify-center gap-2.5">
                     <Link
-                        href="/cek-qurban"
-                        class="btn-emerald inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-bold"
+                        v-if="effectivePeriodMode === 'ramadan'"
+                        href="/ajukan-zakat"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold"
                     >
-                        <Search class="h-4 w-4" />
-                        Cek Status Qurban
+                        <HeartHandshake class="h-4 w-4" />
+                        Ajukan Zakat
                     </Link>
                     <Link
-                        href="/info-qurban"
-                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-bold text-[#1C1917]"
+                        v-if="effectivePeriodMode === 'ramadan'"
+                        href="/jadwal-takjil"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
                     >
-                        Info Qurban
+                        <CalendarDays class="h-4 w-4" />
+                        Jadwal Takjil
+                    </Link>
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <CalendarClock class="h-4 w-4" />
+                        Jadwal Rutin
+                    </Link>
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Sparkles class="h-4 w-4 text-[#D97706]" />
+                        Event Masjid
                     </Link>
                 </div>
+
+                <p class="mt-4 text-xs text-[#78716C]">
+                    Sudah pernah mendaftar sebelumnya?
+                    <Link href="/cek-qurban" class="font-semibold text-[#065F46] hover:underline">
+                        Cek status pengajuan Qurban
+                    </Link>
+                </p>
             </div>
 
             <!-- Form ditutup admin -->
             <div
                 v-else-if="!enabled"
-                class="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-6 text-center"
+                class="space-y-3 rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
             >
-                <AlertCircle class="mx-auto h-8 w-8 text-[#78716C]" />
-                <h2 class="text-base font-extrabold text-[#1C1917]">
+                <AlertCircle class="mx-auto h-9 w-9 text-[#D97706]" />
+                <h2 class="text-base font-bold text-[#1C1917]">
                     Pendaftaran Mandiri Sedang Ditutup
                 </h2>
                 <p class="mx-auto max-w-md text-sm text-[#57534E]">
@@ -598,10 +704,21 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- Form Utama -->
-            <form v-else class="space-y-6" @submit.prevent="submit">
+            <form v-else ref="formRef" class="space-y-6" novalidate @submit.prevent="submit">
+                <!-- Banner Ringkasan Error -->
+                <div
+                    v-if="form.hasErrors && firstErrorMessage && firstErrorMessage !== fieldError('form')"
+                    class="flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#B91C1C]"
+                >
+                    <AlertCircle class="mt-0.5 h-5 w-5 shrink-0" />
+                    <p class="font-medium">Periksa kembali input Anda: {{ firstErrorMessage }}</p>
+                </div>
+
                 <!-- Error Global Form -->
                 <div
                     v-if="fieldError('form')"
+                    data-error-key="form"
+                    data-field-error
                     class="flex items-start gap-2.5 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#B91C1C]"
                 >
                     <AlertCircle class="mt-0.5 h-5 w-5 shrink-0" />
@@ -619,122 +736,168 @@ onBeforeUnmount(() => {
                         </p>
                     </div>
 
-                    <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        <button
-                            v-for="variant in variants"
-                            :key="variant.key"
-                            type="button"
-                            class="flex flex-col items-start gap-1 rounded-xl border p-4 text-left transition"
+                    <div data-error-wrapper>
+                        <div
+                            data-error-key="variant_key"
+                            :aria-invalid="Boolean(fieldError('variant_key'))"
+                            class="grid gap-3 rounded-xl sm:grid-cols-2 lg:grid-cols-3"
                             :class="
-                                form.variant_key === variant.key
-                                    ? 'border-[#065F46] bg-[#ECFDF5] ring-2 ring-[#065F46]/20'
-                                    : 'border-[#E7E5E4] bg-[#FAFAF9] hover:border-[#065F46]/40'
+                                fieldError('variant_key')
+                                    ? 'border border-[#DC2626] p-1.5 ring-2 ring-[#DC2626]/20'
+                                    : ''
                             "
-                            @click="form.variant_key = variant.key"
                         >
-                            <div class="flex w-full items-center justify-between gap-2">
-                                <span class="text-sm font-extrabold text-[#1C1917]">
-                                    {{ variant.name }}
-                                </span>
-                                <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#57534E] border border-[#E7E5E4]">
-                                    {{ variant.animal_kind_label }}
-                                </span>
-                            </div>
-
-                            <p class="mt-1 text-xs text-[#57534E] tabular-nums">
-                                <template v-if="variant.whole_price">
-                                    1 ekor: <strong class="text-[#1C1917]">{{ formatRupiah(variant.whole_price) }}</strong>
-                                </template>
-                                <template v-else>
-                                    Harga 1 ekor: konfirmasi panitia
-                                </template>
-                            </p>
-
-                            <p
-                                v-if="variant.max_shares > 1"
-                                class="text-xs text-[#065F46] tabular-nums"
+                            <button
+                                v-for="variant in variants"
+                                :key="variant.key"
+                                type="button"
+                                class="flex flex-col items-start gap-1 rounded-xl border p-4 text-left transition"
+                                :class="
+                                    form.variant_key === variant.key
+                                        ? 'border-[#065F46] bg-[#ECFDF5] ring-2 ring-[#065F46]/20'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9] hover:border-[#065F46]/40'
+                                "
+                                @click="form.variant_key = variant.key"
                             >
-                                <template v-if="variant.effective_share_price">
-                                    Patungan 1/{{ variant.max_shares }}: <strong>{{ formatRupiah(variant.effective_share_price) }}</strong>/slot
-                                </template>
-                                <template v-else>
-                                    Patungan hingga {{ variant.max_shares }} bagian
-                                </template>
-                            </p>
-                        </button>
+                                <div class="flex w-full items-center justify-between gap-2">
+                                    <span class="text-sm font-extrabold text-[#1C1917]">
+                                        {{ variant.name }}
+                                    </span>
+                                    <span class="rounded-full border border-[#E7E5E4] bg-white px-2 py-0.5 text-[10px] font-bold text-[#57534E]">
+                                        {{ variant.animal_kind_label }}
+                                    </span>
+                                </div>
+
+                                <p class="mt-1 text-xs text-[#57534E] tabular-nums">
+                                    <template v-if="variant.whole_price">
+                                        1 ekor: <strong class="text-[#1C1917]">{{ formatRupiah(variant.whole_price) }}</strong>
+                                    </template>
+                                    <template v-else>
+                                        Harga 1 ekor: konfirmasi panitia
+                                    </template>
+                                </p>
+
+                                <p
+                                    v-if="variant.max_shares > 1"
+                                    class="text-xs text-[#065F46] tabular-nums"
+                                >
+                                    <template v-if="variant.effective_share_price">
+                                        Patungan 1/{{ variant.max_shares }}: <strong>{{ formatRupiah(variant.effective_share_price) }}</strong>/slot
+                                    </template>
+                                    <template v-else>
+                                        Patungan hingga {{ variant.max_shares }} bagian
+                                    </template>
+                                </p>
+
+                                <p class="mt-0.5 text-[11px] font-semibold text-[#57534E] tabular-nums">
+                                    <template v-if="variantUnitMinDp(variant) > 0">
+                                        Min. DP: <span class="text-[#B45309]">{{ formatRupiah(variantUnitMinDp(variant)) }}</span>{{ variant.max_shares > 1 ? '/bagian' : '/ekor' }}
+                                    </template>
+                                    <template v-else>
+                                        Tanpa minimal DP
+                                    </template>
+                                </p>
+                            </button>
+                        </div>
+                        <p v-if="fieldError('variant_key')" data-field-error class="mt-1.5 text-xs font-medium text-[#B91C1C]">
+                            {{ fieldError('variant_key') }}
+                        </p>
                     </div>
-                    <p v-if="fieldError('variant_key')" class="text-xs font-medium text-[#B91C1C]">
-                        {{ fieldError('variant_key') }}
-                    </p>
 
                     <!-- Mode Sapi: Patungan vs Utuh -->
                     <div v-if="isSapi" class="space-y-3 pt-2">
-                        <label class="block text-xs font-bold text-[#57534E]">
-                            Skema Pendaftaran Sapi
-                        </label>
-                        <div class="grid gap-3 sm:grid-cols-2">
-                            <label
-                                class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
+                        <div data-error-wrapper>
+                            <label class="mb-2 block text-xs font-bold text-[#57534E]">
+                                Skema Pendaftaran Sapi
+                            </label>
+                            <div
+                                data-error-key="registration_mode"
+                                :aria-invalid="Boolean(fieldError('registration_mode'))"
+                                class="grid gap-3 rounded-xl sm:grid-cols-2"
                                 :class="
-                                    form.registration_mode === 'patungan'
-                                        ? 'border-[#065F46] bg-[#ECFDF5]'
-                                        : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                    fieldError('registration_mode')
+                                        ? 'border border-[#DC2626] p-1.5 ring-2 ring-[#DC2626]/20'
+                                        : ''
                                 "
                             >
-                                <input
-                                    v-model="form.registration_mode"
-                                    type="radio"
-                                    value="patungan"
-                                    class="mt-1 accent-[#065F46]"
-                                />
-                                <div>
-                                    <p class="text-sm font-bold text-[#1C1917]">Patungan (per slot)</p>
-                                    <p class="text-xs text-[#57534E]">
-                                        Gabung bersama jamaah lain dalam 1 ekor sapi.
-                                    </p>
-                                </div>
-                            </label>
-                            <label
-                                class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
-                                :class="
-                                    form.registration_mode === 'whole'
-                                        ? 'border-[#065F46] bg-[#ECFDF5]'
-                                        : 'border-[#E7E5E4] bg-[#FAFAF9]'
-                                "
-                            >
-                                <input
-                                    v-model="form.registration_mode"
-                                    type="radio"
-                                    value="whole"
-                                    class="mt-1 accent-[#065F46]"
-                                />
-                                <div>
-                                    <p class="text-sm font-bold text-[#1C1917]">1 Ekor Utuh (1–{{ maxAllowedItems }} nama)</p>
-                                    <p class="text-xs text-[#57534E]">
-                                        Dibuatkan 1 kelompok sapi tersendiri (bisa langsung isi 7 nama).
-                                    </p>
-                                </div>
-                            </label>
+                                <label
+                                    class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
+                                    :class="
+                                        form.registration_mode === 'patungan'
+                                            ? 'border-[#065F46] bg-[#ECFDF5]'
+                                            : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                    "
+                                >
+                                    <input
+                                        v-model="form.registration_mode"
+                                        type="radio"
+                                        value="patungan"
+                                        class="mt-1 accent-[#065F46]"
+                                    />
+                                    <div>
+                                        <p class="text-sm font-bold text-[#1C1917]">Patungan (per slot)</p>
+                                        <p class="text-xs text-[#57534E]">
+                                            Gabung bersama jamaah lain dalam 1 ekor sapi.
+                                        </p>
+                                    </div>
+                                </label>
+                                <label
+                                    class="flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition"
+                                    :class="
+                                        form.registration_mode === 'whole'
+                                            ? 'border-[#065F46] bg-[#ECFDF5]'
+                                            : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                    "
+                                >
+                                    <input
+                                        v-model="form.registration_mode"
+                                        type="radio"
+                                        value="whole"
+                                        class="mt-1 accent-[#065F46]"
+                                    />
+                                    <div>
+                                        <p class="text-sm font-bold text-[#1C1917]">1 Ekor Utuh (1–{{ maxAllowedItems }} nama)</p>
+                                        <p class="text-xs text-[#57534E]">
+                                            Dibuatkan 1 kelompok sapi tersendiri (bisa langsung isi 7 nama).
+                                        </p>
+                                    </div>
+                                </label>
+                            </div>
+                            <p v-if="fieldError('registration_mode')" data-field-error class="mt-1.5 text-xs font-medium text-[#B91C1C]">
+                                {{ fieldError('registration_mode') }}
+                            </p>
                         </div>
 
                         <!-- Pilih sapi patungan kurang slot (opsional) -->
                         <div
                             v-if="form.registration_mode === 'patungan' && sortedIncompleteCows.length > 0"
+                            data-error-wrapper
                             class="space-y-1.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5"
                         >
-                            <label class="flex items-center gap-1.5 text-xs font-bold text-[#B45309]">
+                            <label for="target_animal_id" class="flex items-center gap-1.5 text-xs font-bold text-[#B45309]">
                                 <Users class="h-3.5 w-3.5" />
                                 Pilih Kelompok Sapi yang Masih Kurang Slot (Opsional)
                             </label>
                             <select
+                                id="target_animal_id"
                                 v-model="form.target_animal_id"
-                                class="min-h-10 w-full rounded-xl border border-[#FDE68A] bg-white px-3 text-sm"
+                                data-error-key="target_animal_id"
+                                :aria-invalid="Boolean(fieldError('target_animal_id') || exceedsTargetCowLimit)"
+                                :class="[
+                                    'min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none',
+                                    fieldError('target_animal_id') || exceedsTargetCowLimit
+                                        ? FIELD_ERROR_CLASS
+                                        : 'border-[#FDE68A] focus:border-[#065F46] focus:ring-2 focus:ring-[#065F46]/15',
+                                ]"
                             >
                                 <option value="">Otomatis pilihkan panitia</option>
                                 <option v-for="cow in sortedIncompleteCows" :key="cow.id" :value="cow.id">
                                     {{ cow.animal_code }} — {{ cow.variant_name }}{{ cow.label ? ` (${cow.label})` : '' }} • sisa {{ cow.remaining_slots }}/{{ cow.max_shares }} slot
                                 </option>
                             </select>
+                            <p v-if="fieldError('target_animal_id')" data-field-error class="text-xs font-medium text-[#B91C1C]">
+                                {{ fieldError('target_animal_id') }}
+                            </p>
                             <p v-if="exceedsTargetCowLimit" class="text-xs font-semibold text-[#B91C1C]">
                                 Jumlah bagian ({{ totalShares }}) melebihi sisa slot {{ selectedTargetCow?.animal_code }} ({{ selectedTargetCow?.remaining_slots }} slot).
                             </p>
@@ -754,70 +917,103 @@ onBeforeUnmount(() => {
                     </div>
 
                     <div class="grid gap-4 sm:grid-cols-2">
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Penanggung Jawab *</label>
+                        <div data-error-wrapper>
+                            <label for="contact_name" class="mb-1 block text-xs font-semibold text-[#57534E]">
+                                Nama Penanggung Jawab *
+                            </label>
                             <input
+                                id="contact_name"
                                 v-model="form.contact_name"
+                                data-error-key="contact_name"
+                                :aria-invalid="Boolean(fieldError('contact_name'))"
                                 type="text"
                                 required
                                 maxlength="150"
                                 placeholder="Contoh: Bpk. Ahmad Fauzi"
-                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                :class="[
+                                    'min-h-10 w-full rounded-xl border bg-[#FAFAF9] px-3 text-sm outline-none',
+                                    fieldError('contact_name') ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="fieldError('contact_name')" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                            <p v-if="fieldError('contact_name')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                                 {{ fieldError('contact_name') }}
                             </p>
                         </div>
 
-                        <div>
-                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">No. WhatsApp Aktif *</label>
+                        <div data-error-wrapper>
+                            <label for="contact_phone" class="mb-1 block text-xs font-semibold text-[#57534E]">
+                                No. WhatsApp Aktif *
+                            </label>
                             <input
+                                id="contact_phone"
                                 v-model="form.contact_phone"
+                                data-error-key="contact_phone"
+                                :aria-invalid="Boolean(fieldError('contact_phone'))"
                                 type="tel"
                                 required
                                 maxlength="30"
                                 placeholder="081234567890"
-                                class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
+                                :class="[
+                                    'min-h-10 w-full rounded-xl border bg-[#FAFAF9] px-3 text-sm tabular-nums outline-none',
+                                    fieldError('contact_phone') ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                ]"
                             />
-                            <p v-if="fieldError('contact_phone')" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                            <p v-if="fieldError('contact_phone')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                                 {{ fieldError('contact_phone') }}
                             </p>
                         </div>
                     </div>
 
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">
+                    <div data-error-wrapper>
+                        <label for="primary_address" class="mb-1 block text-xs font-semibold text-[#57534E]">
                             Alamat Utama / Penanggung Jawab *
                         </label>
                         <textarea
+                            id="primary_address"
                             v-model="form.primary_address"
+                            data-error-key="primary_address"
+                            :aria-invalid="Boolean(fieldError('primary_address'))"
                             required
                             rows="2"
                             maxlength="500"
                             placeholder="Jalan, RT/RW, Dusun / Kelurahan"
-                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                            :class="[
+                                'w-full rounded-xl border bg-[#FAFAF9] p-3 text-sm outline-none',
+                                fieldError('primary_address') ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                            ]"
                         />
-                        <p v-if="fieldError('primary_address')" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                        <p v-if="fieldError('primary_address')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                             {{ fieldError('primary_address') }}
                         </p>
                     </div>
 
-                    <label
-                        v-if="isSapi"
-                        class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5"
-                    >
-                        <div>
-                            <p class="text-sm font-bold text-[#1C1917]">Alamat semua shohibul qurban sama</p>
-                            <p class="text-xs text-[#57534E]">
-                                Matikan jika ada peserta dengan alamat berbeda dari penanggung jawab.
-                            </p>
-                        </div>
-                        <input
-                            v-model="form.same_address"
-                            type="checkbox"
-                            class="h-5 w-5 rounded accent-[#065F46]"
-                        />
-                    </label>
+                    <div v-if="isSapi" data-error-wrapper>
+                        <label
+                            class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border bg-[#FAFAF9] p-3.5"
+                            :class="
+                                fieldError('same_address')
+                                    ? 'border-[#DC2626] ring-2 ring-[#DC2626]/20'
+                                    : 'border-[#E7E5E4]'
+                            "
+                        >
+                            <div>
+                                <p class="text-sm font-bold text-[#1C1917]">Alamat semua shohibul qurban sama</p>
+                                <p class="text-xs text-[#57534E]">
+                                    Matikan jika ada peserta dengan alamat berbeda dari penanggung jawab.
+                                </p>
+                            </div>
+                            <input
+                                v-model="form.same_address"
+                                data-error-key="same_address"
+                                :aria-invalid="Boolean(fieldError('same_address'))"
+                                type="checkbox"
+                                class="h-5 w-5 rounded accent-[#065F46]"
+                            />
+                        </label>
+                        <p v-if="fieldError('same_address')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
+                            {{ fieldError('same_address') }}
+                        </p>
+                    </div>
                 </section>
 
                 <!-- Step 3: Daftar Shohibul Qurban -->
@@ -863,6 +1059,15 @@ onBeforeUnmount(() => {
                         <span>Total bagian ({{ totalShares }}) melebihi kapasitas maksimal {{ variantMaxShares }} slot.</span>
                     </div>
 
+                    <p
+                        v-if="fieldError('items')"
+                        data-error-key="items"
+                        data-field-error
+                        class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#B91C1C]"
+                    >
+                        {{ fieldError('items') }}
+                    </p>
+
                     <div class="space-y-4">
                         <div
                             v-for="(item, idx) in form.items"
@@ -888,87 +1093,155 @@ onBeforeUnmount(() => {
                                 class="grid gap-3"
                                 :class="isSapi ? 'sm:grid-cols-[1.4fr_1.2fr_0.6fr]' : 'sm:grid-cols-2'"
                             >
-                                <div>
-                                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Lengkap *</label>
+                                <div data-error-wrapper>
+                                    <label :for="`participant_name_${idx}`" class="mb-1 block text-xs font-semibold text-[#57534E]">
+                                        Nama Lengkap *
+                                    </label>
                                     <input
+                                        :id="`participant_name_${idx}`"
                                         v-model="item.participant_name"
+                                        :data-error-key="`items.${idx}.participant_name`"
+                                        :aria-invalid="Boolean(fieldError(`items.${idx}.participant_name`))"
                                         type="text"
                                         required
                                         maxlength="150"
                                         placeholder="Nama yang berqurban"
-                                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
+                                        :class="[
+                                            'min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none',
+                                            fieldError(`items.${idx}.participant_name`) ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                        ]"
                                     />
                                     <p
                                         v-if="fieldError(`items.${idx}.participant_name`)"
+                                        data-field-error
                                         class="mt-1 text-xs font-medium text-[#B91C1C]"
                                     >
                                         {{ fieldError(`items.${idx}.participant_name`) }}
                                     </p>
                                 </div>
 
-                                <div>
-                                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Atas Nama (opsional)</label>
+                                <div data-error-wrapper>
+                                    <label :for="`on_behalf_of_${idx}`" class="mb-1 block text-xs font-semibold text-[#57534E]">
+                                        Atas Nama (opsional)
+                                    </label>
                                     <input
+                                        :id="`on_behalf_of_${idx}`"
                                         v-model="item.on_behalf_of"
+                                        :data-error-key="`items.${idx}.on_behalf_of`"
+                                        :aria-invalid="Boolean(fieldError(`items.${idx}.on_behalf_of`))"
                                         type="text"
                                         maxlength="200"
                                         placeholder="Contoh: Keluarga / Alm. ..."
-                                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
+                                        :class="[
+                                            'min-h-10 w-full rounded-xl border bg-white px-3 text-sm outline-none',
+                                            fieldError(`items.${idx}.on_behalf_of`) ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                        ]"
                                     />
+                                    <p
+                                        v-if="fieldError(`items.${idx}.on_behalf_of`)"
+                                        data-field-error
+                                        class="mt-1 text-xs font-medium text-[#B91C1C]"
+                                    >
+                                        {{ fieldError(`items.${idx}.on_behalf_of`) }}
+                                    </p>
                                 </div>
 
-                                <div v-if="isSapi">
-                                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Bagian</label>
+                                <div v-if="isSapi" data-error-wrapper>
+                                    <label :for="`share_count_${idx}`" class="mb-1 block text-xs font-semibold text-[#57534E]">
+                                        Bagian
+                                    </label>
                                     <input
+                                        :id="`share_count_${idx}`"
                                         v-model.number="item.share_count"
+                                        :data-error-key="`items.${idx}.share_count`"
+                                        :aria-invalid="Boolean(fieldError(`items.${idx}.share_count`))"
                                         type="number"
                                         min="1"
+                                        step="1"
                                         :max="maxShareForRow(idx)"
-                                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm tabular-nums"
+                                        :class="[
+                                            'min-h-10 w-full rounded-xl border bg-white px-3 text-sm tabular-nums outline-none',
+                                            fieldError(`items.${idx}.share_count`) ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                        ]"
                                     />
+                                    <p
+                                        v-if="fieldError(`items.${idx}.share_count`)"
+                                        data-field-error
+                                        class="mt-1 text-xs font-medium text-[#B91C1C]"
+                                    >
+                                        {{ fieldError(`items.${idx}.share_count`) }}
+                                    </p>
                                 </div>
                             </div>
 
-                            <div v-if="isSapi && !form.same_address">
-                                <label class="mb-1 block text-xs font-semibold text-[#57534E]">
+                            <div v-if="isSapi && !form.same_address" data-error-wrapper>
+                                <label :for="`item_address_${idx}`" class="mb-1 block text-xs font-semibold text-[#57534E]">
                                     Alamat Peserta #{{ idx + 1 }} *
                                 </label>
                                 <textarea
+                                    :id="`item_address_${idx}`"
                                     v-model="item.address"
+                                    :data-error-key="`items.${idx}.address`"
+                                    :aria-invalid="Boolean(fieldError(`items.${idx}.address`))"
                                     required
                                     rows="2"
                                     maxlength="500"
                                     placeholder="Alamat lengkap peserta ini"
-                                    class="w-full rounded-xl border border-[#E7E5E4] bg-white p-2.5 text-sm"
+                                    :class="[
+                                        'w-full rounded-xl border bg-white p-2.5 text-sm outline-none',
+                                        fieldError(`items.${idx}.address`) ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                    ]"
                                 />
                                 <p
                                     v-if="fieldError(`items.${idx}.address`)"
+                                    data-field-error
                                     class="mt-1 text-xs font-medium text-[#B91C1C]"
                                 >
                                     {{ fieldError(`items.${idx}.address`) }}
                                 </p>
                             </div>
 
-                            <div class="flex flex-wrap gap-x-5 gap-y-2 pt-1 text-xs text-[#57534E]">
-                                <label class="inline-flex cursor-pointer items-center gap-2">
-                                    <input
-                                        v-model="item.show_on_board"
-                                        type="checkbox"
-                                        class="h-4 w-4 rounded accent-[#065F46]"
-                                    />
-                                    Tampilkan nama di papan publik (jika mati tampil "Hamba Allah")
-                                </label>
-                                <label
-                                    v-if="item.show_on_board"
-                                    class="inline-flex cursor-pointer items-center gap-2"
+                            <div class="space-y-1 pt-1 text-xs text-[#57534E]">
+                                <div class="flex flex-wrap gap-x-5 gap-y-2">
+                                    <label class="inline-flex cursor-pointer items-center gap-2" data-error-wrapper>
+                                        <input
+                                            v-model="item.show_on_board"
+                                            :data-error-key="`items.${idx}.show_on_board`"
+                                            :aria-invalid="Boolean(fieldError(`items.${idx}.show_on_board`))"
+                                            type="checkbox"
+                                            class="h-4 w-4 rounded accent-[#065F46]"
+                                        />
+                                        Tampilkan nama di papan publik (jika mati tampil "Hamba Allah")
+                                    </label>
+                                    <label
+                                        v-if="item.show_on_board"
+                                        class="inline-flex cursor-pointer items-center gap-2"
+                                        data-error-wrapper
+                                    >
+                                        <input
+                                            v-model="item.hide_address_on_board"
+                                            :data-error-key="`items.${idx}.hide_address_on_board`"
+                                            :aria-invalid="Boolean(fieldError(`items.${idx}.hide_address_on_board`))"
+                                            type="checkbox"
+                                            class="h-4 w-4 rounded accent-[#065F46]"
+                                        />
+                                        Sembunyikan alamat di papan publik
+                                    </label>
+                                </div>
+                                <p
+                                    v-if="fieldError(`items.${idx}.show_on_board`)"
+                                    data-field-error
+                                    class="text-xs font-medium text-[#B91C1C]"
                                 >
-                                    <input
-                                        v-model="item.hide_address_on_board"
-                                        type="checkbox"
-                                        class="h-4 w-4 rounded accent-[#065F46]"
-                                    />
-                                    Sembunyikan alamat di papan publik
-                                </label>
+                                    {{ fieldError(`items.${idx}.show_on_board`) }}
+                                </p>
+                                <p
+                                    v-if="fieldError(`items.${idx}.hide_address_on_board`)"
+                                    data-field-error
+                                    class="text-xs font-medium text-[#B91C1C]"
+                                >
+                                    {{ fieldError(`items.${idx}.hide_address_on_board`) }}
+                                </p>
                             </div>
                         </div>
                     </div>
@@ -989,68 +1262,90 @@ onBeforeUnmount(() => {
                     <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4">
                         <div>
                             <p class="text-xs font-semibold text-[#065F46]">
-                                Estimasi Total ({{ selectedVariant?.name ?? '-' }} • {{ totalShares }} bagian)
+                                Estimasi Total ({{ selectedVariant?.name ?? '-' }} • {{ dpUnitDescription }})
                             </p>
                             <p class="text-xl font-extrabold text-[#065F46] tabular-nums">
                                 {{ estimatedTotal !== null ? formatRupiah(estimatedTotal) : 'Konfirmasi Panitia' }}
                             </p>
                         </div>
-                        <div v-if="minDpAmount > 0" class="text-right text-xs text-[#065F46]">
-                            <p class="font-semibold">Minimal DP ({{ totalShares }} bagian)</p>
-                            <p class="text-sm font-extrabold tabular-nums">{{ formatRupiah(minDpAmount) }}</p>
+                        <div class="text-right text-xs text-[#065F46]">
+                            <p class="font-semibold">Minimal DP ({{ dpUnitDescription }})</p>
+                            <p class="text-sm font-extrabold tabular-nums">
+                                {{ minDpAmount > 0 ? formatRupiah(minDpAmount) : 'Tanpa minimal DP' }}
+                            </p>
                         </div>
                     </div>
 
                     <!-- Pilihan Skema -->
-                    <div
-                        class="grid gap-3"
-                        :class="paymentQris.allow_on_site_payment ? 'sm:grid-cols-3' : 'sm:grid-cols-2'"
-                    >
-                        <label
-                            class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
-                            :class="
-                                form.payment_plan === 'dp'
-                                    ? 'border-[#065F46] bg-[#ECFDF5]'
-                                    : 'border-[#E7E5E4] bg-[#FAFAF9]'
-                            "
+                    <div data-error-wrapper>
+                        <div
+                            data-error-key="payment_plan"
+                            :aria-invalid="Boolean(fieldError('payment_plan'))"
+                            class="grid gap-3 rounded-xl"
+                            :class="[
+                                paymentQris.allow_on_site_payment ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
+                                fieldError('payment_plan')
+                                    ? 'border border-[#DC2626] p-1.5 ring-2 ring-[#DC2626]/20'
+                                    : '',
+                            ]"
                         >
-                            <input v-model="form.payment_plan" type="radio" value="dp" class="mt-1 accent-[#065F46]" />
-                            <div>
-                                <p class="text-sm font-bold text-[#1C1917]">DP / Cicilan</p>
-                                <p class="text-[11px] text-[#57534E]">Transfer sebagian dulu &amp; unggah bukti.</p>
-                            </div>
-                        </label>
+                            <label
+                                class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
+                                :class="
+                                    form.payment_plan === 'dp'
+                                        ? 'border-[#065F46] bg-[#ECFDF5]'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                "
+                            >
+                                <input v-model="form.payment_plan" type="radio" value="dp" class="mt-1 accent-[#065F46]" />
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">DP / Cicilan</p>
+                                    <p class="text-[11px] text-[#57534E]">Transfer sebagian dulu &amp; unggah bukti.</p>
+                                </div>
+                            </label>
 
-                        <label
-                            class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
-                            :class="
-                                form.payment_plan === 'full'
-                                    ? 'border-[#065F46] bg-[#ECFDF5]'
-                                    : 'border-[#E7E5E4] bg-[#FAFAF9]'
-                            "
-                        >
-                            <input v-model="form.payment_plan" type="radio" value="full" class="mt-1 accent-[#065F46]" />
-                            <div>
-                                <p class="text-sm font-bold text-[#1C1917]">Bayar Lunas</p>
-                                <p class="text-[11px] text-[#57534E]">Transfer penuh &amp; unggah bukti.</p>
-                            </div>
-                        </label>
+                            <label
+                                class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
+                                :class="
+                                    form.payment_plan === 'full'
+                                        ? 'border-[#065F46] bg-[#ECFDF5]'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                "
+                            >
+                                <input v-model="form.payment_plan" type="radio" value="full" class="mt-1 accent-[#065F46]" />
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Bayar Lunas</p>
+                                    <p class="text-[11px] text-[#57534E]">Transfer penuh &amp; unggah bukti.</p>
+                                </div>
+                            </label>
 
-                        <label
-                            v-if="paymentQris.allow_on_site_payment"
-                            class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
-                            :class="
-                                form.payment_plan === 'on_site'
-                                    ? 'border-[#065F46] bg-[#ECFDF5]'
-                                    : 'border-[#E7E5E4] bg-[#FAFAF9]'
-                            "
+                            <label
+                                v-if="paymentQris.allow_on_site_payment"
+                                class="flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition"
+                                :class="
+                                    form.payment_plan === 'on_site'
+                                        ? 'border-[#065F46] bg-[#ECFDF5]'
+                                        : 'border-[#E7E5E4] bg-[#FAFAF9]'
+                                "
+                            >
+                                <input v-model="form.payment_plan" type="radio" value="on_site" class="mt-1 accent-[#065F46]" />
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Bayar di Tempat</p>
+                                    <p class="text-[11px] text-[#57534E]">Titip tunai langsung ke panitia masjid.</p>
+                                </div>
+                            </label>
+                        </div>
+                        <p v-if="fieldError('payment_plan')" data-field-error class="mt-1.5 text-xs font-medium text-[#B91C1C]">
+                            {{ fieldError('payment_plan') }}
+                        </p>
+                        <p
+                            v-if="fieldError('payment_method')"
+                            data-error-key="payment_method"
+                            data-field-error
+                            class="mt-1.5 text-xs font-medium text-[#B91C1C]"
                         >
-                            <input v-model="form.payment_plan" type="radio" value="on_site" class="mt-1 accent-[#065F46]" />
-                            <div>
-                                <p class="text-sm font-bold text-[#1C1917]">Bayar di Tempat</p>
-                                <p class="text-[11px] text-[#57534E]">Titip tunai langsung ke panitia masjid.</p>
-                            </div>
-                        </label>
+                            {{ fieldError('payment_method') }}
+                        </p>
                     </div>
 
                     <!-- QRIS & Rekening + Nominal + Upload -->
@@ -1096,7 +1391,7 @@ onBeforeUnmount(() => {
                                         {{ copySuccessKey === 'bank' ? 'Disalin' : 'Salin' }}
                                     </button>
                                 </div>
-                                <p class="text-xs whitespace-pre-line font-semibold text-[#1C1917]">
+                                <p class="text-xs font-semibold whitespace-pre-line text-[#1C1917]">
                                     {{ paymentQris.bank_account_info }}
                                 </p>
                             </div>
@@ -1111,9 +1406,9 @@ onBeforeUnmount(() => {
 
                         <!-- Nominal & Upload Bukti -->
                         <div class="space-y-4">
-                            <div>
+                            <div data-error-wrapper>
                                 <div class="mb-1 flex items-center justify-between gap-2">
-                                    <label class="text-xs font-semibold text-[#57534E]">
+                                    <label for="declared_payment_amount" class="text-xs font-semibold text-[#57534E]">
                                         {{ form.payment_plan === 'dp' ? 'Nominal DP yang Ditransfer (Rp) *' : 'Nominal Pembayaran (Rp) *' }}
                                     </label>
                                     <button
@@ -1134,24 +1429,35 @@ onBeforeUnmount(() => {
                                     </button>
                                 </div>
                                 <input
+                                    id="declared_payment_amount"
                                     v-model.number="form.declared_payment_amount"
+                                    data-error-key="declared_payment_amount"
+                                    :aria-invalid="Boolean(fieldError('declared_payment_amount'))"
                                     type="number"
                                     required
-                                    min="0"
+                                    min="1"
+                                    step="1"
                                     max="500000000"
-                                    placeholder="Contoh: 500000"
-                                    class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums"
+                                    :placeholder="form.payment_plan === 'dp' && minDpAmount > 0 ? `Contoh: ${minDpAmount}` : 'Contoh: 500000'"
+                                    :class="[
+                                        'min-h-10 w-full rounded-xl border bg-[#FAFAF9] px-3 text-sm tabular-nums outline-none',
+                                        fieldError('declared_payment_amount') ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                                    ]"
                                 />
                                 <p v-if="form.payment_plan === 'dp' && minDpAmount > 0" class="mt-1 flex items-center gap-1 text-[11px] text-[#78716C]">
                                     <Info class="h-3 w-3 shrink-0" />
-                                    Minimal {{ formatRupiah(minDpAmount) }} untuk {{ totalShares }} bagian.
+                                    Minimal {{ formatRupiah(minDpAmount) }} untuk {{ dpUnitDescription }}.
                                 </p>
-                                <p v-if="fieldError('declared_payment_amount')" class="mt-1 text-xs font-medium text-[#B91C1C]">
+                                <p v-else-if="form.payment_plan === 'dp'" class="mt-1 flex items-center gap-1 text-[11px] text-[#78716C]">
+                                    <Info class="h-3 w-3 shrink-0" />
+                                    Tanpa minimal DP — isi nominal DP lebih dari Rp0.
+                                </p>
+                                <p v-if="fieldError('declared_payment_amount')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
                                     {{ fieldError('declared_payment_amount') }}
                                 </p>
                             </div>
 
-                            <div class="space-y-2">
+                            <div class="space-y-2" data-error-wrapper>
                                 <label class="block text-xs font-semibold text-[#57534E]">
                                     Unggah Bukti Pembayaran (JPG, PNG, WebP, atau PDF • Maks 4 MB) *
                                 </label>
@@ -1165,7 +1471,14 @@ onBeforeUnmount(() => {
 
                                 <div
                                     v-if="form.payment_proof"
-                                    class="flex items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3"
+                                    data-error-key="payment_proof"
+                                    :aria-invalid="Boolean(proofError)"
+                                    class="flex items-center justify-between gap-3 rounded-xl border p-3"
+                                    :class="
+                                        proofError
+                                            ? 'border-[#DC2626] bg-[#FEF2F2] ring-2 ring-[#DC2626]/20'
+                                            : 'border-[#A7F3D0] bg-[#ECFDF5]'
+                                    "
                                 >
                                     <div class="flex min-w-0 items-center gap-3">
                                         <img
@@ -1202,17 +1515,24 @@ onBeforeUnmount(() => {
                                 <button
                                     v-else
                                     type="button"
-                                    class="flex min-h-24 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#A8A29E] bg-[#FAFAF9] p-4 text-center text-xs font-semibold text-[#57534E] hover:border-[#065F46] hover:bg-[#ECFDF5]/40"
+                                    data-error-key="payment_proof"
+                                    :aria-invalid="Boolean(proofError)"
+                                    class="flex min-h-24 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed p-4 text-center text-xs font-semibold outline-none transition"
+                                    :class="
+                                        proofError
+                                            ? 'border-[#DC2626] bg-[#FEF2F2] text-[#B91C1C] ring-2 ring-[#DC2626]/20'
+                                            : 'border-[#A8A29E] bg-[#FAFAF9] text-[#57534E] hover:border-[#065F46] hover:bg-[#ECFDF5]/40'
+                                    "
                                     @click="proofInputRef?.click()"
                                 >
-                                    <Upload class="h-5 w-5 text-[#065F46]" />
+                                    <Upload class="h-5 w-5" :class="proofError ? 'text-[#DC2626]' : 'text-[#065F46]'" />
                                     <span>Klik untuk memilih foto atau PDF bukti transfer</span>
                                 </button>
 
-                                <p v-if="localProofError" class="text-xs font-medium text-[#B91C1C]">
+                                <p v-if="localProofError" data-field-error class="text-xs font-medium text-[#B91C1C]">
                                     {{ localProofError }}
                                 </p>
-                                <p v-if="fieldError('payment_proof')" class="text-xs font-medium text-[#B91C1C]">
+                                <p v-if="fieldError('payment_proof')" data-field-error class="text-xs font-medium text-[#B91C1C]">
                                     {{ fieldError('payment_proof') }}
                                 </p>
                             </div>
@@ -1230,17 +1550,26 @@ onBeforeUnmount(() => {
                     </div>
 
                     <!-- Catatan Tambahan -->
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">
+                    <div data-error-wrapper>
+                        <label for="qurban_notes" class="mb-1 block text-xs font-semibold text-[#57534E]">
                             Catatan untuk Panitia (opsional)
                         </label>
                         <textarea
+                            id="qurban_notes"
                             v-model="form.notes"
+                            data-error-key="notes"
+                            :aria-invalid="Boolean(fieldError('notes'))"
                             rows="2"
                             maxlength="1000"
                             placeholder="Contoh: Request pemotongan hari ke-2, atau permintaan khusus lainnya."
-                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                            :class="[
+                                'w-full rounded-xl border bg-[#FAFAF9] p-3 text-sm outline-none',
+                                fieldError('notes') ? FIELD_ERROR_CLASS : FIELD_DEFAULT_CLASS,
+                            ]"
                         />
+                        <p v-if="fieldError('notes')" data-field-error class="mt-1 text-xs font-medium text-[#B91C1C]">
+                            {{ fieldError('notes') }}
+                        </p>
                     </div>
                 </section>
 
