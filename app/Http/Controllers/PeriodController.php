@@ -269,6 +269,7 @@ class PeriodController extends Controller
     {
         $latestSameType = Period::query()
             ->where('type', $type->value)
+            ->orderByRaw('CASE WHEN start_date IS NULL THEN 1 ELSE 0 END ASC')
             ->orderByDesc('start_date')
             ->orderByDesc('id')
             ->first();
@@ -284,6 +285,7 @@ class PeriodController extends Controller
         }
 
         $latestAny = Period::query()
+            ->orderByRaw('CASE WHEN start_date IS NULL THEN 1 ELSE 0 END ASC')
             ->orderByDesc('start_date')
             ->orderByDesc('id')
             ->first();
@@ -356,7 +358,9 @@ class PeriodController extends Controller
                     $animalKind = 'sapi';
                 }
 
-                $maxShares = max(1, min(20, (int) ($item['max_shares'] ?? ($animalKind === 'sapi' ? 7 : 1))));
+                $maxShares = $animalKind === 'sapi'
+                ? max(1, min(20, (int) ($item['max_shares'] ?? 7)))
+                : 1;
                 $baseKey = trim((string) ($item['key'] ?? ''));
                 $key = $baseKey !== '' ? Str::slug($baseKey, '_') : Str::slug($name, '_');
                 if ($key === '') {

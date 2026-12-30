@@ -399,7 +399,7 @@ class ZakatService
         return $restored;
     }
 
-    /**
+   /**
      * Ringkasan papan publik ter-cache tanpa kolom PII mentah (phone, rt_rw, ledger_ref, note, payment_proof_path).
      */
     public function getPublicBoardSummary(Period $period, int $limit = 20): array
@@ -407,10 +407,11 @@ class ZakatService
         $boardSetting = AppSetting::query()->where('key', 'public_board')->value('value');
         $ttl = max(5, (int) data_get($boardSetting, 'cache_ttl_seconds', 20));
         $showMuzakkiList = (bool) data_get($boardSetting, 'show_muzakki_list', true);
+        $cacheLimit = 20;
 
         $cacheKey = $this->publicBoardCacheKey($period->id);
 
-        return Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($period, $limit, $showMuzakkiList): array {
+        $summary = Cache::remember($cacheKey, now()->addSeconds($ttl), function () use ($period, $cacheLimit): array {
             $totalTransactions = ZakatTransaction::query()
                 ->where('period_id', $period->id)
                 ->where('status', VerificationStatus::Verified)
@@ -473,68 +474,80 @@ class ZakatService
                 }
             }
 
-            $recent = [];
-            if ($showMuzakkiList) {
-                $recent = ZakatTransaction::query()
-                    ->with(['items' => function ($query): void {
-                        $query->select([
-                            'id',
-                            'zakat_transaction_id',
-                            'category',
-                            'payment_medium',
-                            'qty',
-                            'rice_kg',
-                            'cash_amount',
-                        ]);
-                    }])
-                    ->select([
-                        'id',
-                        'muzakki_name',
-                        'address',
-                        'hide_address_on_board',
-                        'show_on_board',
-                        'verified_at',
-                    ])
-                    ->where('period_id', $period->id)
-                    ->where('status', VerificationStatus::Verified)
-                    ->orderByDesc('verified_at')
-                    ->limit($limit)
-                    ->get()
-                    ->map(fn (ZakatTransaction $tx): array => [
-                        'id' => $tx->id,
-                        'display_name' => $tx->displayName(),
-                        'display_address' => $tx->displayAddress(),
-                        'verified_at' => $tx->verified_at?->toIso8601String(),
-                        'items' => $tx->items->map(fn ($item): array => [
-                            'category' => $item->category->value,
-                            'category_label' => $item->category->label(),
-                            'payment_medium' => $item->payment_medium->value,
-                            'qty' => $item->qty,
-                            'rice_kg' => $item->rice_kg !== null ? (float) $item->rice_kg : null,
-                            'cash_amount' => $item->cash_amount,
-                        ])->values()->all(),
-                    ])
-                    ->values()
-                    ->all();
-            }
-
             return [
                 'period' => [
                     'id' => $period->id,
                     'name' => $period->name,
                 ],
-                'show_muzakki_list' => $showMuzakkiList,
                 'total_transactions' => $totalTransactions,
                 'total_fitrah_jiwa' => $totalFitrahJiwa,
                 'total_rice_kg' => round($totalRiceKg, 2),
                 'total_cash_amount' => $totalCashAmount,
                 'by_category' => $byCategory,
-                'recent' => $recent,
+                'recent' => $this->queryRecentPublicMuzakki($period, $cacheLimit),
                 'generated_at' => now()->toIso8601String(),
             ];
         });
+
+        // Potong & terapkan toggle privasi di luar cache agar semua pemanggil (limit 0, 5, 20) aman berbagi 1 cache key
+        if (! $showMuzakkiList || $limit <= 0) {
+            $summary['recent'] = [];
+        } elseif ($limit <= $cacheLimit) {
+            $summary['recent'] = array_slice($summary['recent'] ?? [], 0, $limit);
+        } else {
+            $summary['recent'] = $this->queryRecentPublicMuzakki($period, $limit);
+        }
+
+        $summary['show_muzakki_list'] = $showMuzakkiList;
+
+        return $summary;
     }
 
+    private function queryRecentPublicMuzakki(Period $period, int $limit): array
+    {
+        return ZakatTransaction::query()
+            ->with(['items' => function ($query): void {
+                $query->select([
+                    'id',
+                    'zakat_transaction_id',
+                    'category',
+                    'payment_medium',
+                    'qty',
+                    'rice_kg',
+                    'cash_amount',
+                ]);
+            }])
+            ->select([
+                'id',
+                'muzakki_name',
+                'address',
+                'hide_address_on_board',
+                'show_on_board',
+                'verified_at',
+            ])
+            ->where('period_id', $period->id)
+            ->where('status', VerificationStatus::Verified)
+            ->orderByDesc('verified_at')
+            ->limit($limit)
+            ->get()
+            ->map(fn (ZakatTransaction $tx): array => [
+                'id' => $tx->id,
+                'display_name' => $tx->displayName(),
+                'display_address' => $tx->displayAddress(),
+                'verified_at' => $tx->verified_at?->toIso8601String(),
+                'items' => $tx->items->map(fn ($item): array => [
+                    'category' => $item->category->value,
+                    'category_label' => $item->category->label(),
+                    'payment_medium' => $item->payment_medium->value,
+                    'qty' => $item->qty,
+                    'rice_kg' => $item->rice_kg !== null ? (float) $item->rice_kg : null,
+                    'cash_amount' => $item->cash_amount,
+                ])->values()->all(),
+            ])
+            ->values()
+            ->all();
+    }
+    
     public function forgetPublicBoardCache(int $periodId): void
     {
         Cache::forget($this->publicBoardCacheKey($periodId));

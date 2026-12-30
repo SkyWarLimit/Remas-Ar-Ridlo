@@ -24,6 +24,16 @@ Route::get('/papan-qurban/data', [PublicPortalController::class, 'qurbanBoardDat
     ->middleware('throttle:30,1')
     ->name('public.qurban.data');
 Route::get('/info-qurban', [PublicPortalController::class, 'qurbanInfo'])->name('public.qurban.index');
+Route::get('/ajukan-qurban', [PublicPortalController::class, 'createQurban'])->name('public.qurban.create');
+Route::post('/ajukan-qurban', [PublicPortalController::class, 'storeQurban'])
+    ->middleware('throttle:10,1')
+    ->name('public.qurban.store');
+Route::get('/cek-qurban', [PublicPortalController::class, 'lookupQurbanForm'])
+    ->middleware('throttle:30,1')
+    ->name('public.qurban.lookup');
+Route::post('/cek-qurban', [PublicPortalController::class, 'lookupQurban'])
+    ->middleware('throttle:6,1')
+    ->name('public.qurban.lookup.search');
 
 Route::get('/tentang', [PublicPortalController::class, 'about'])->name('public.about');
 Route::get('/agenda-rutin', [PublicPortalController::class, 'routineSchedules'])->name('public.schedules.index');
@@ -89,6 +99,17 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::prefix('qurban')->name('qurban.')->group(function () {
         Route::get('/', [QurbanAnimalController::class, 'index'])->name('index');
         Route::post('/', [QurbanAnimalController::class, 'store'])->name('store');
+
+        // Antrean pengajuan Qurban (diletakkan sebelum /{qurbanAnimal} agar tidak tertangkap route model binding)
+        Route::get('/pengajuan', [QurbanAnimalController::class, 'submissions'])->name('submissions.index');
+        Route::post('/pengajuan', [QurbanAnimalController::class, 'storeSubmission'])->name('submissions.store');
+        Route::get('/pengajuan/{qurbanSubmission}/bukti-pembayaran', [QurbanAnimalController::class, 'submissionPaymentProof'])
+            ->withTrashed()
+            ->name('submissions.payment-proof');
+        Route::post('/pengajuan/{qurbanSubmission}/verify', [QurbanAnimalController::class, 'verifySubmission'])->name('submissions.verify');
+        Route::post('/pengajuan/{qurbanSubmission}/reject', [QurbanAnimalController::class, 'rejectSubmission'])->name('submissions.reject');
+        Route::delete('/pengajuan/{qurbanSubmission}', [QurbanAnimalController::class, 'destroySubmission'])->name('submissions.destroy');
+
         Route::get('/{qurbanAnimal}', [QurbanAnimalController::class, 'show'])->name('show');
         Route::put('/{qurbanAnimal}', [QurbanAnimalController::class, 'update'])->name('update');
         Route::delete('/{qurbanAnimal}', [QurbanAnimalController::class, 'destroy'])->name('destroy');
@@ -98,6 +119,7 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         Route::post('/{qurbanAnimal}/peserta', [QurbanAnimalController::class, 'storeParticipant'])->name('participants.store');
         Route::put('/{qurbanAnimal}/peserta/{qurbanParticipant}', [QurbanAnimalController::class, 'updateParticipant'])->name('participants.update');
+        Route::post('/{qurbanAnimal}/peserta/{qurbanParticipant}/pindah', [QurbanAnimalController::class, 'moveParticipant'])->name('participants.move');
         Route::delete('/{qurbanAnimal}/peserta/{qurbanParticipant}', [QurbanAnimalController::class, 'destroyParticipant'])->name('participants.destroy');
     });
 
@@ -139,6 +161,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::prefix('laporan')->name('reports.')->group(function () {
         Route::get('/', [ReportController::class, 'index'])->name('index');
         Route::get('/export-csv', [ReportController::class, 'exportCsv'])->name('export.csv');
+        Route::get('/export-qurban-csv', [ReportController::class, 'exportQurbanCsv'])->name('export.qurban.csv');
         Route::get('/cetak', [ReportController::class, 'printView'])->name('print');
     });
 

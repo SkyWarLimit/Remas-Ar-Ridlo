@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
+    Archive,
     ImagePlus,
     Info,
     Plus,
@@ -44,6 +45,7 @@ const keyTitles: Record<string, string> = {
     self_service: 'Layanan Mandiri Warga',
     payment_qris: 'QRIS Statis & Rekening Cadangan',
     qurban_access: 'Akses Modul Qurban',
+    archive_access: 'Akses Arsip Laporan Periode Lalu',
 };
 
 const drafts = reactive<Record<number, any>>({});
@@ -65,6 +67,9 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
             cloned.takjil_enabled = Boolean(cloned.takjil_enabled ?? true);
             cloned.zakat_rice_enabled = Boolean(cloned.zakat_rice_enabled ?? true);
         } else if (s.key === 'qurban_access') {
+            cloned.allow_operator = Boolean(cloned.allow_operator ?? false);
+            cloned.allow_pengawas = Boolean(cloned.allow_pengawas ?? false);
+        } else if (s.key === 'archive_access') {
             cloned.allow_operator = Boolean(cloned.allow_operator ?? false);
             cloned.allow_pengawas = Boolean(cloned.allow_pengawas ?? false);
         } else if (s.key === 'payment_qris') {
@@ -122,7 +127,7 @@ const saveSetting = (setting: AppSettingItem) => {
             qris_label: String(payloadValue.qris_label ?? '').trim() || null,
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
         };
-    } else if (setting.key === 'qurban_access') {
+    } else if (setting.key === 'qurban_access' || setting.key === 'archive_access') {
         payloadValue = {
             allow_operator: Boolean(payloadValue.allow_operator ?? false),
             allow_pengawas: Boolean(payloadValue.allow_pengawas ?? false),
@@ -257,6 +262,7 @@ onBeforeUnmount(() => {
                                     <QrCode v-if="setting.key === 'payment_qris'" class="h-4 w-4 text-[#065F46]" />
                                     <Info v-else-if="setting.key === 'about_page'" class="h-4 w-4 text-[#065F46]" />
                                     <Shield v-else-if="setting.key === 'qurban_access'" class="h-4 w-4 text-[#065F46]" />
+                                    <Archive v-else-if="setting.key === 'archive_access'" class="h-4 w-4 text-[#065F46]" />
                                     <Settings v-else class="h-4 w-4 text-[#065F46]" />
                                     <h3 class="text-base font-extrabold text-[#1C1917]">
                                         {{ keyTitles[setting.key] ?? setting.key }}
@@ -489,6 +495,27 @@ onBeforeUnmount(() => {
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Izinkan Pengawas (Mode Baca)</p>
                                     <p class="text-xs text-[#57534E]">Pengawas hanya dapat melihat daftar &amp; detail Qurban tanpa izin ubah</p>
+                                </div>
+                                <input v-model="drafts[setting.id].allow_pengawas" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
+                        </div>
+
+                        <!-- archive_access -->
+                        <div v-else-if="setting.key === 'archive_access'" class="space-y-3">
+                            <div class="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]">
+                                Bawaan tertutup: hanya <strong>System Admin</strong> yang dapat membuka data arsip periode non-aktif di menu <strong>Laporan</strong> (termasuk export CSV &amp; cetak). Aktifkan opsi di bawah jika ingin membuka akses arsip untuk peran lain.
+                            </div>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Izinkan Operator</p>
+                                    <p class="text-xs text-[#57534E]">Operator dapat melihat arsip periode lama, export CSV, dan mencetak buku besar di menu Laporan</p>
+                                </div>
+                                <input v-model="drafts[setting.id].allow_operator" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
+                            </label>
+                            <label class="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5">
+                                <div>
+                                    <p class="text-sm font-bold text-[#1C1917]">Izinkan Pengawas (Mode Baca)</p>
+                                    <p class="text-xs text-[#57534E]">Pengawas dapat melihat arsip periode lama, export CSV, dan mencetak buku besar tanpa izin ubah</p>
                                 </div>
                                 <input v-model="drafts[setting.id].allow_pengawas" type="checkbox" class="h-5 w-5 rounded accent-[#065F46]" />
                             </label>

@@ -39,6 +39,17 @@ const activePeriod = computed(
 );
 const currentUrl = computed(() => page.url.split('?')[0]);
 
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    const mode = page.props.periodMode as string | undefined;
+    if (mode === 'ramadan' || mode === 'idul_adha' || mode === 'off_season') {
+        return mode;
+    }
+    if (activePeriod.value?.type === 'ramadan' || activePeriod.value?.type === 'idul_adha') {
+        return activePeriod.value.type;
+    }
+    return 'off_season';
+});
+
 const orgName = computed(() => branding.value.organization_name || 'Remas Ar-Ridlo');
 const mosqueName = computed(() => branding.value.mosque_name || 'Masjid Ar-Ridlo');
 
@@ -49,10 +60,13 @@ const mainNavLinks = [
     { label: 'Event', href: '/kegiatan', icon: Sparkles },
 ];
 
-const periodLabel = computed(() => activePeriod.value?.type_label || 'Periode');
+const periodLabel = computed(() => {
+    if (effectivePeriodMode.value === 'off_season') return 'Periode';
+    return activePeriod.value?.type_label || 'Periode';
+});
 
 const periodMenuLinks = computed(() => {
-    if (activePeriod.value?.type === 'ramadan') {
+    if (effectivePeriodMode.value === 'ramadan') {
         return [
             {
                 label: 'Ajukan Zakat / Donasi',
@@ -75,7 +89,7 @@ const periodMenuLinks = computed(() => {
         ];
     }
 
-    if (activePeriod.value?.type === 'idul_adha') {
+    if (effectivePeriodMode.value === 'idul_adha') {
         return [
             {
                 label: 'Info & Rekap Qurban',
@@ -180,9 +194,9 @@ onBeforeUnmount(() => {
                             <span
                                 class="h-2 w-2 rounded-full"
                                 :class="
-                                    activePeriod?.type === 'idul_adha'
+                                    effectivePeriodMode === 'idul_adha'
                                         ? 'bg-[#059669]'
-                                        : activePeriod
+                                        : effectivePeriodMode === 'ramadan'
                                           ? 'bg-[#D97706]'
                                           : 'bg-[#78716C]'
                                 "
@@ -212,7 +226,7 @@ onBeforeUnmount(() => {
                                         Periode Aktif
                                     </p>
                                     <p class="text-xs font-extrabold text-[#1C1917]">
-                                        {{ activePeriod?.name || 'Belum ada periode aktif' }}
+                                        {{ activePeriod?.name || 'Sedang di luar periode musiman' }}
                                     </p>
                                 </div>
 
@@ -241,9 +255,28 @@ onBeforeUnmount(() => {
                                     </Link>
                                 </template>
 
-                                <p v-else class="px-3 py-2.5 text-xs text-[#57534E]">
-                                    Layanan musiman akan tampil otomatis saat panitia mengaktifkan periode.
-                                </p>
+                                <div v-else class="space-y-2 px-3 py-2.5 text-xs text-[#57534E]">
+                                    <p>
+                                        Layanan musiman akan tampil otomatis saat panitia mengaktifkan periode Ramadan atau Idul Adha.
+                                    </p>
+                                    <div class="flex gap-2">
+                                        <Link
+                                            href="/agenda-rutin"
+                                            class="font-bold text-[#065F46] hover:underline"
+                                            @click="closePeriodMenu"
+                                        >
+                                            Jadwal Rutin
+                                        </Link>
+                                        <span class="text-[#D6D3D1]">•</span>
+                                        <Link
+                                            href="/kegiatan"
+                                            class="font-bold text-[#065F46] hover:underline"
+                                            @click="closePeriodMenu"
+                                        >
+                                            Event Masjid
+                                        </Link>
+                                    </div>
+                                </div>
                             </div>
                         </Transition>
                     </div>
@@ -301,7 +334,7 @@ onBeforeUnmount(() => {
 
                     <div class="mt-2 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-2">
                         <p class="px-2 pb-1 text-[10px] font-bold tracking-wider text-[#78716C] uppercase">
-                            Periode Aktif: {{ activePeriod?.name || 'Belum ada' }}
+                            Periode Aktif: {{ activePeriod?.name || 'Di luar periode musiman' }}
                         </p>
 
                         <template v-if="periodMenuLinks.length > 0">
@@ -320,7 +353,7 @@ onBeforeUnmount(() => {
                             </Link>
                         </template>
                         <p v-else class="px-2 py-1.5 text-xs text-[#57534E]">
-                            Belum ada layanan periode aktif.
+                            Belum ada layanan musiman aktif. Silakan cek Jadwal Rutin &amp; Event masjid.
                         </p>
                     </div>
 
@@ -353,14 +386,14 @@ onBeforeUnmount(() => {
                     <Link href="/agenda-rutin" class="hover:text-[#065F46]">Jadwal Rutin</Link>
                     <Link href="/kegiatan" class="hover:text-[#065F46]">Event</Link>
                     <Link
-                        v-if="activePeriod?.type === 'ramadan'"
+                        v-if="effectivePeriodMode === 'ramadan'"
                         href="/cek-zakat"
                         class="hover:text-[#065F46]"
                     >
                         Cek Zakat
                     </Link>
                     <Link
-                        v-if="activePeriod?.type === 'idul_adha'"
+                        v-if="effectivePeriodMode === 'idul_adha'"
                         href="/info-qurban"
                         class="hover:text-[#065F46]"
                     >

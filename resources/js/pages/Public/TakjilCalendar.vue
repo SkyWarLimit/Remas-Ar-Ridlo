@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { Head, useForm } from '@inertiajs/vue3';
-import { CalendarDays, CheckCircle2, Clock, Info, Plus, Truck, UserCheck, X } from 'lucide-vue-next';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import {Head, Link, useForm, usePage } from '@inertiajs/vue3';
+import { CalendarClock, CalendarDays, CheckCircle2, Clock, Info, Layers, Plus, Sparkles, Truck, UserCheck, X } from 'lucide-vue-next';import { computed, onMounted, onUnmounted, ref } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import { formatDate, formatShortDate } from '@/lib/format';
@@ -35,10 +34,33 @@ const props = defineProps<{
         generated_at: string;
     } | null;
     enabled: boolean;
+    periodMode?: 'ramadan' | 'idul_adha' | 'off_season';
+    periodActive?: boolean;
+    activePeriodName?: string | null;
     orgProfile: {
         mosque_name?: string;
     };
 }>();
+
+const page = usePage();
+
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    if (props.periodMode) return props.periodMode;
+    const globalMode = page.props.periodMode as 'ramadan' | 'idul_adha' | 'off_season' | undefined;
+    if (globalMode === 'ramadan' || globalMode === 'idul_adha' || globalMode === 'off_season') {
+        return globalMode;
+    }
+    return props.period ? 'ramadan' : 'off_season';
+});
+
+const isRamadanPeriod = computed(() => {
+    if (props.periodActive === false) return false;
+    return effectivePeriodMode.value === 'ramadan' && Boolean(props.period);
+});
+
+const displayActivePeriodName = computed(
+    () => props.activePeriodName ?? (page.props.activePeriod as { name?: string } | null | undefined)?.name ?? null,
+);
 
 const selectedDayNumber = ref<number>(1);
 const modalOpen = ref(false);
@@ -137,19 +159,60 @@ onUnmounted(() => {
                     <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1917]">
                         Jadwal Donatur Takjil
                     </h1>
-                    <p class="mt-1 text-sm text-[#57534E]">
+                    <p v-if="isRamadanPeriod" class="mt-1 text-sm text-[#57534E]">
                         {{ period?.name ?? 'Ramadan' }} • Satu tanggal dapat diisi lebih dari satu donatur buka puasa.
+                    </p>
+                    <p v-else class="mt-1 text-sm text-[#57534E]">
+                        Layanan musiman khusus bulan Ramadan.
                     </p>
                 </div>
                 <span
-                    v-if="!enabled"
+                    v-if="isRamadanPeriod && !enabled"
                     class="w-fit rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#B45309]"
                 >
                     Pendaftaran mandiri sedang ditutup
                 </span>
             </div>
 
-            <div v-if="!calendar" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
+            <div v-if="!isRamadanPeriod" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
+                <Layers v-if="effectivePeriodMode === 'idul_adha'" class="mx-auto mb-3 h-9 w-9 text-[#D97706]" />
+                <CalendarClock v-else class="mx-auto mb-3 h-9 w-9 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">Jadwal Takjil Sedang Tidak Aktif</h2>
+                <p v-if="effectivePeriodMode === 'idul_adha'" class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini periode aktif adalah <strong>{{ displayActivePeriodName || 'Idul Adha' }}</strong>.
+                    Pendaftaran takjil hanya dibuka saat Ramadan — silakan cek info Qurban atau agenda masjid.
+                </p>
+                <p v-else class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini belum ada periode Ramadan yang aktif. Silakan cek <strong>Jadwal Rutin</strong> dan <strong>Event</strong>
+                    {{ orgProfile.mosque_name ? `Masjid ${orgProfile.mosque_name}` : 'Masjid Ar-Ridlo' }}.
+                </p>
+                <div class="mt-5 flex flex-wrap justify-center gap-2.5">
+                    <Link
+                        v-if="effectivePeriodMode === 'idul_adha'"
+                        href="/info-qurban"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold"
+                    >
+                        <Layers class="h-4 w-4" />
+                        Lihat Info Qurban
+                    </Link>
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <CalendarClock class="h-4 w-4" />
+                        Jadwal Rutin
+                    </Link>
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Sparkles class="h-4 w-4 text-[#D97706]" />
+                        Event Masjid
+                    </Link>
+                </div>
+            </div>
+
+            <div v-else-if="!calendar" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
                 <CalendarDays class="mx-auto mb-2 h-8 w-8 text-[#A8A29E]" />
                 <p class="text-sm font-semibold text-[#57534E]">Belum ada periode Ramadan aktif untuk jadwal takjil.</p>
             </div>

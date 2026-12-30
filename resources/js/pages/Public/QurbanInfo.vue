@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeft,
     Calendar,
+    CalendarClock,
+    HeartHandshake,
     Info,
     Layers,
     MapPin,
     Phone,
+    Sparkles,
     Users,
 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
@@ -70,6 +73,9 @@ const props = defineProps<{
         start_date: string | null;
         end_date: string | null;
     } | null;
+    periodMode?: 'ramadan' | 'idul_adha' | 'off_season';
+    periodActive?: boolean;
+    activePeriodName?: string | null;
     boardEnabled: boolean;
     showList: boolean;
     summary: QurbanSummary | null;
@@ -85,6 +91,26 @@ const props = defineProps<{
         whatsapp_committee?: string;
     };
 }>();
+
+const page = usePage();
+
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    if (props.periodMode) return props.periodMode;
+    const globalMode = page.props.periodMode as 'ramadan' | 'idul_adha' | 'off_season' | undefined;
+    if (globalMode === 'ramadan' || globalMode === 'idul_adha' || globalMode === 'off_season') {
+        return globalMode;
+    }
+    return props.period?.is_active ? 'idul_adha' : 'off_season';
+});
+
+const isIdulAdhaActive = computed(() => {
+    if (props.periodActive === false) return false;
+    return effectivePeriodMode.value === 'idul_adha' && Boolean(props.period);
+});
+
+const displayActivePeriodName = computed(
+    () => props.activePeriodName ?? (page.props.activePeriod as { name?: string } | null | undefined)?.name ?? null,
+);
 
 const animalTypeFilter = ref(props.filters.animal_type || '');
 const statusFilter = ref(props.filters.status || '');
@@ -166,7 +192,7 @@ const cleanPageLabel = (label: string): string => {
                     <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1917] sm:text-3xl">
                         Info &amp; Rekap Qurban
                     </h1>
-                    <p v-if="period" class="flex flex-wrap items-center gap-2 text-sm text-[#57534E]">
+                    <p v-if="period && isIdulAdhaActive">
                         <span class="font-semibold text-[#065F46]">{{ period.name }}</span>
                         <span
                             v-if="!period.is_active"
@@ -178,7 +204,7 @@ const cleanPageLabel = (label: string): string => {
                 </div>
 
                 <a
-                    v-if="waUrl"
+                    v-if="waUrl && isIdulAdhaActive"
                     :href="waUrl"
                     target="_blank"
                     rel="noopener noreferrer"
@@ -189,8 +215,54 @@ const cleanPageLabel = (label: string): string => {
                 </a>
             </div>
 
+            <!-- Inactive / Wrong Period -->
+            <section v-if="!isIdulAdhaActive" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
+                <HeartHandshake v-if="effectivePeriodMode === 'ramadan'" class="mx-auto mb-2.5 h-9 w-9 text-[#065F46]" />
+                <CalendarClock v-else class="mx-auto mb-2.5 h-9 w-9 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">Layanan Qurban Sedang Tidak Aktif</h2>
+                <p v-if="effectivePeriodMode === 'ramadan'" class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini periode aktif adalah <strong>{{ displayActivePeriodName || 'Ramadan' }}</strong>.
+                    Informasi &amp; rekap Qurban dibuka saat periode Idul Adha — silakan akses layanan Zakat &amp; Takjil atau agenda masjid.
+                </p>
+                <p v-else class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini belum ada periode Idul Adha yang aktif. Silakan cek <strong>Jadwal Rutin</strong> dan <strong>Event</strong>
+                    {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }} untuk kegiatan terbaru.
+                </p>
+                <div class="mt-5 flex flex-wrap justify-center gap-2.5">
+                    <Link
+                        v-if="effectivePeriodMode === 'ramadan'"
+                        href="/ajukan-zakat"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold"
+                    >
+                        <HeartHandshake class="h-4 w-4" />
+                        Ajukan Zakat
+                    </Link>
+                    <Link
+                        v-if="effectivePeriodMode === 'ramadan'"
+                        href="/jadwal-takjil"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        Jadwal Takjil
+                    </Link>
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <CalendarClock class="h-4 w-4" />
+                        Jadwal Rutin
+                    </Link>
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Sparkles class="h-4 w-4 text-[#D97706]" />
+                        Event Masjid
+                    </Link>
+                </div>
+            </section>
+
             <!-- Empty: No Idul Adha period yet -->
-            <section v-if="!period" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
+            <section v-else-if="!period" class="rounded-2xl border border-[#E7E5E4] bg-white p-10 text-center">
                 <Layers class="mx-auto mb-2.5 h-9 w-9 text-[#A8A29E]" />
                 <h2 class="text-base font-bold text-[#1C1917]">Belum Ada Periode Idul Adha</h2>
                 <p class="mt-1 text-sm text-[#57534E]">

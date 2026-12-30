@@ -5,12 +5,40 @@ import {
     CheckCircle2,
     Pencil,
     Plus,
+    PowerOff,
+    Sparkles,
     Trash2,
     X,
 } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
 import { formatDate, formatKg, formatRupiah } from '@/lib/format';
+
+interface QurbanVariantPrice {
+    whole_price: number | null;
+    share_price?: number | null;
+}
+
+interface QurbanCustomVariant {
+    key: string | null;
+    name: string;
+    animal_kind: 'sapi' | 'kambing' | 'domba';
+    max_shares: number;
+    whole_price: number | null;
+    share_price: number | null;
+}
+
+interface PeriodSettings {
+    beras_per_jiwa_kg?: number | null;
+    uang_per_jiwa?: number | null;
+    fidyah_per_hari?: number | null;
+    qurban_prices?: {
+        sapi_hitam?: QurbanVariantPrice;
+        sapi_coklat?: QurbanVariantPrice;
+        kambing?: { whole_price: number | null };
+    };
+    qurban_custom_variants?: QurbanCustomVariant[];
+}
 
 interface PeriodItem {
     id: number;
@@ -19,11 +47,7 @@ interface PeriodItem {
     start_date: string | null;
     end_date: string | null;
     is_active: boolean;
-    settings: {
-        beras_per_jiwa_kg?: number;
-        uang_per_jiwa?: number;
-        fidyah_per_hari?: number;
-    } | null;
+    settings: PeriodSettings | null;
     zakat_transactions_count: number;
     takjil_donations_count: number;
     qurban_animals_count?: number;
@@ -31,17 +55,95 @@ interface PeriodItem {
     events_count: number;
 }
 
+interface AutoSuggestItem {
+    source_period_name: string | null;
+    name: string;
+    start_date: string | null;
+    end_date: string | null;
+    settings: PeriodSettings;
+}
+
 const props = defineProps<{
     periods: PeriodItem[];
     periodTypes: Array<{ value: string; label: string }>;
+    autoSuggest?: Record<string, AutoSuggestItem>;
     canManage: boolean;
 }>();
 
 const typeLabel = (val: string) => props.periodTypes.find((t) => t.value === val)?.label ?? val;
-const toDateInput = (val: string | null) => (val ? String(val).slice(0, 10) : '');
+const toDateInput = (val: string | null | undefined) => (val ? String(val).slice(0, 10) : '');
+const toNullableNum = (val: unknown): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+};
 
 const modalOpen = ref(false);
 const editingItem = ref<PeriodItem | null>(null);
+
+const defaultSettings = () => ({
+    beras_per_jiwa_kg: 2.5 as number | null,
+    uang_per_jiwa: 45000 as number | null,
+    fidyah_per_hari: 30000 as number | null,
+    qurban_prices: {
+        sapi_hitam: {
+            whole_price: null as number | null,
+            share_price: null as number | null,
+        },
+        sapi_coklat: {
+            whole_price: null as number | null,
+            share_price: null as number | null,
+        },
+        kambing: {
+            whole_price: null as number | null,
+        },
+    },
+    qurban_custom_variants: [] as QurbanCustomVariant[],
+});
+
+const hydrateSettings = (source: PeriodSettings | null | undefined) => {
+    const base = defaultSettings();
+    if (!source) return base;
+
+    return {
+        beras_per_jiwa_kg: toNullableNum(source.beras_per_jiwa_kg ?? base.beras_per_jiwa_kg),
+        uang_per_jiwa: toNullableNum(source.uang_per_jiwa ?? base.uang_per_jiwa),
+        fidyah_per_hari: toNullableNum(source.fidyah_per_hari ?? base.fidyah_per_hari),
+        qurban_prices: {
+            sapi_hitam: {
+                whole_price: toNullableNum(source.qurban_prices?.sapi_hitam?.whole_price),
+                share_price: toNullableNum(source.qurban_prices?.sapi_hitam?.share_price),
+            },
+            sapi_coklat: {
+                whole_price: toNullableNum(source.qurban_prices?.sapi_coklat?.whole_price),
+                share_price: toNullableNum(source.qurban_prices?.sapi_coklat?.share_price),
+            },
+            kambing: {
+                whole_price: toNullableNum(source.qurban_prices?.kambing?.whole_price),
+            },
+        },
+        qurban_custom_variants: Array.isArray(source.qurban_custom_variants)
+            ? source.qurban_custom_variants.map((v) => {
+                  const animalKind: 'sapi' | 'kambing' | 'domba' = ['sapi', 'kambing', 'domba'].includes(v.animal_kind)
+                      ? v.animal_kind
+                      : 'sapi';
+                  const maxShares =
+                      animalKind === 'sapi'
+                          ? Math.max(1, Math.min(20, Number(v.max_shares ?? 7) || 7))
+                          : 1;
+
+                  return {
+                      key: v.key ?? null,
+                      name: String(v.name ?? ''),
+                      animal_kind: animalKind,
+                      max_shares: maxShares,
+                      whole_price: toNullableNum(v.whole_price),
+                      share_price: maxShares > 1 ? toNullableNum(v.share_price) : null,
+                  };
+              })
+            : [],
+    };
+};
 
 const form = useForm({
     name: '',
@@ -49,50 +151,144 @@ const form = useForm({
     start_date: '',
     end_date: '',
     is_active: false,
-    settings: {
-        beras_per_jiwa_kg: 2.5,
-        uang_per_jiwa: 45000,
-        fidyah_per_hari: 30000,
-    },
+    settings: defaultSettings(),
 });
+
+const currentSuggestion = computed<AutoSuggestItem | null>(() => {
+    if (editingItem.value) return null;
+    return props.autoSuggest?.[form.type] ?? null;
+});
+
+const applyAutoSuggest = (typeVal: string) => {
+    const suggestion = props.autoSuggest?.[typeVal];
+    if (!suggestion) {
+        form.name = '';
+        form.start_date = '';
+        form.end_date = '';
+        form.settings = defaultSettings();
+        return;
+    }
+
+    form.name = suggestion.name ?? '';
+    form.start_date = toDateInput(suggestion.start_date);
+    form.end_date = toDateInput(suggestion.end_date);
+    form.settings = hydrateSettings(suggestion.settings);
+};
+
+const onTypeChange = () => {
+    if (!editingItem.value) {
+        applyAutoSuggest(form.type);
+    }
+};
 
 const openCreate = () => {
     editingItem.value = null;
     form.reset();
-    form.type = props.periodTypes[0]?.value ?? 'ramadan';
-    form.is_active = props.periods.length === 0;
-    form.settings = {
-        beras_per_jiwa_kg: 2.5,
-        uang_per_jiwa: 45000,
-        fidyah_per_hari: 30000,
-    };
     form.clearErrors();
+    const initialType = props.periodTypes[0]?.value ?? 'ramadan';
+    form.type = initialType;
+    form.is_active = props.periods.length === 0;
+    applyAutoSuggest(initialType);
     modalOpen.value = true;
 };
 
 const openEdit = (item: PeriodItem) => {
     editingItem.value = item;
+    form.clearErrors();
     form.name = item.name;
     form.type = item.type;
     form.start_date = toDateInput(item.start_date);
     form.end_date = toDateInput(item.end_date);
     form.is_active = item.is_active;
-    form.settings = {
-        beras_per_jiwa_kg: Number(item.settings?.beras_per_jiwa_kg ?? 2.5),
-        uang_per_jiwa: Number(item.settings?.uang_per_jiwa ?? 45000),
-        fidyah_per_hari: Number(item.settings?.fidyah_per_hari ?? 30000),
-    };
-    form.clearErrors();
+    form.settings = hydrateSettings(item.settings);
     modalOpen.value = true;
 };
 
-const submitForm = () => {
-    const cleanTransform = (data: ReturnType<typeof form.data>) => ({
-        ...data,
-        start_date: data.start_date || null,
-        end_date: data.end_date || null,
-        settings: data.type === 'ramadan' ? data.settings : null,
+const addCustomVariant = () => {
+    if (form.settings.qurban_custom_variants.length >= 20) return;
+    form.settings.qurban_custom_variants.push({
+        key: null,
+        name: '',
+        animal_kind: 'domba',
+        max_shares: 1,
+        whole_price: null,
+        share_price: null,
     });
+};
+
+const removeCustomVariant = (index: number) => {
+    form.settings.qurban_custom_variants.splice(index, 1);
+};
+
+const onVariantKindChange = (variant: QurbanCustomVariant) => {
+    if (variant.animal_kind === 'sapi' && variant.max_shares < 2) {
+        variant.max_shares = 7;
+    } else if (variant.animal_kind !== 'sapi') {
+        variant.max_shares = 1;
+        variant.share_price = null;
+    }
+};
+
+const errorsMap = computed(() => form.errors as Record<string, string>);
+
+const submitForm = () => {
+    const cleanTransform = (data: ReturnType<typeof form.data>) => {
+        if (data.type === 'idul_adha') {
+            const customVariants = (data.settings.qurban_custom_variants ?? [])
+                .filter((v) => v.name.trim() !== '')
+                .map((v) => {
+                    const maxShares =
+                        v.animal_kind === 'sapi'
+                            ? Math.max(1, Math.min(20, Number(v.max_shares) || 7))
+                            : 1;
+                    return {
+                        key: v.key || null,
+                        name: v.name.trim(),
+                        animal_kind: v.animal_kind,
+                        max_shares: maxShares,
+                        whole_price: toNullableNum(v.whole_price),
+                        share_price: maxShares > 1 ? toNullableNum(v.share_price) : null,
+                    };
+                });
+
+            return {
+                name: data.name,
+                type: data.type,
+                start_date: data.start_date || null,
+                end_date: data.end_date || null,
+                is_active: data.is_active,
+                settings: {
+                    qurban_prices: {
+                        sapi_hitam: {
+                            whole_price: toNullableNum(data.settings.qurban_prices.sapi_hitam.whole_price),
+                            share_price: toNullableNum(data.settings.qurban_prices.sapi_hitam.share_price),
+                        },
+                        sapi_coklat: {
+                            whole_price: toNullableNum(data.settings.qurban_prices.sapi_coklat.whole_price),
+                            share_price: toNullableNum(data.settings.qurban_prices.sapi_coklat.share_price),
+                        },
+                        kambing: {
+                            whole_price: toNullableNum(data.settings.qurban_prices.kambing.whole_price),
+                        },
+                    },
+                    qurban_custom_variants: customVariants,
+                },
+            };
+        }
+
+        return {
+            name: data.name,
+            type: data.type,
+            start_date: data.start_date || null,
+            end_date: data.end_date || null,
+            is_active: data.is_active,
+            settings: {
+                beras_per_jiwa_kg: toNullableNum(data.settings.beras_per_jiwa_kg),
+                uang_per_jiwa: toNullableNum(data.settings.uang_per_jiwa),
+                fidyah_per_hari: toNullableNum(data.settings.fidyah_per_hari),
+            },
+        };
+    };
 
     if (editingItem.value) {
         form.transform(cleanTransform).put(`/periode/${editingItem.value.id}`, {
@@ -115,6 +311,17 @@ const activatePeriod = (item: PeriodItem) => {
     router.post(`/periode/${item.id}/activate`, {}, { preserveScroll: true });
 };
 
+const deactivatePeriod = (item: PeriodItem) => {
+    if (
+        !confirm(
+            `Nonaktifkan periode "${item.name}"? Sistem akan masuk ke mode di luar periode (off-season).`,
+        )
+    ) {
+        return;
+    }
+    router.post(`/periode/${item.id}/deactivate`, {}, { preserveScroll: true });
+};
+
 const canDeletePeriod = (item: PeriodItem) => {
     if (item.is_active) return false;
     const total =
@@ -132,6 +339,18 @@ const deletePeriod = (item: PeriodItem) => {
     }
     router.delete(`/periode/${item.id}`, { preserveScroll: true });
 };
+
+const hasAnyQurbanPrice = (item: PeriodItem) => {
+    const p = item.settings?.qurban_prices;
+    if (!p) return false;
+    return Boolean(
+        p.sapi_hitam?.whole_price ||
+            p.sapi_hitam?.share_price ||
+            p.sapi_coklat?.whole_price ||
+            p.sapi_coklat?.share_price ||
+            p.kambing?.whole_price,
+    );
+};
 </script>
 
 <template>
@@ -143,7 +362,7 @@ const deletePeriod = (item: PeriodItem) => {
                 <div>
                     <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">Periode Kegiatan</h2>
                     <p class="mt-0.5 text-sm text-[#57534E]">
-                        Atur periode aktif (Ramadan atau Idul Adha) beserta nominal standar zakat untuk periode Ramadan.
+                        Atur periode aktif (Ramadan atau Idul Adha) beserta nominal standar zakat atau harga varian qurban.
                     </p>
                 </div>
                 <button
@@ -214,12 +433,58 @@ const deletePeriod = (item: PeriodItem) => {
                             </div>
                         </div>
 
-                        <!-- Info Khusus Idul Adha -->
-                        <div
-                            v-else
-                            class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#065F46]"
-                        >
-                            Jenis hewan, harga, dan kuota slot patungan diatur per ekor di menu <strong>Qurban</strong>.
+                        <!-- Harga Standar Qurban (Khusus Idul Adha) -->
+                        <div v-else class="space-y-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-3 text-xs">
+                            <p class="text-[10px] font-bold text-[#065F46] uppercase">Standar Harga Qurban</p>
+                            <div v-if="hasAnyQurbanPrice(item)" class="grid gap-1.5 text-[#1C1917] tabular-nums">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-semibold">Sapi Hitam</span>
+                                    <span class="text-right">
+                                        {{ item.settings?.qurban_prices?.sapi_hitam?.whole_price ? formatRupiah(item.settings.qurban_prices.sapi_hitam.whole_price) : '—' }}
+                                        <template v-if="item.settings?.qurban_prices?.sapi_hitam?.share_price">
+                                            <span class="text-[#78716C]"> • </span>
+                                            <span class="text-[#065F46]">{{ formatRupiah(item.settings.qurban_prices.sapi_hitam.share_price) }}/bag</span>
+                                        </template>
+                                    </span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-semibold">Sapi Coklat</span>
+                                    <span class="text-right">
+                                        {{ item.settings?.qurban_prices?.sapi_coklat?.whole_price ? formatRupiah(item.settings.qurban_prices.sapi_coklat.whole_price) : '—' }}
+                                        <template v-if="item.settings?.qurban_prices?.sapi_coklat?.share_price">
+                                            <span class="text-[#78716C]"> • </span>
+                                            <span class="text-[#065F46]">{{ formatRupiah(item.settings.qurban_prices.sapi_coklat.share_price) }}/bag</span>
+                                        </template>
+                                    </span>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="font-semibold">Kambing</span>
+                                    <span>
+                                        {{ item.settings?.qurban_prices?.kambing?.whole_price ? formatRupiah(item.settings.qurban_prices.kambing.whole_price) : '—' }}
+                                    </span>
+                                </div>
+                            </div>
+                            <p v-else class="text-[#065F46]/90">
+                                Belum ada harga standar yang diisi. Klik <strong>Edit</strong> untuk mengatur harga varian hewan.
+                            </p>
+
+                            <div
+                                v-if="item.settings?.qurban_custom_variants && item.settings.qurban_custom_variants.length > 0"
+                                class="border-t border-[#A7F3D0] pt-2"
+                            >
+                                <p class="text-[10px] font-bold text-[#065F46] uppercase">
+                                    Varian Tambahan ({{ item.settings.qurban_custom_variants.length }})
+                                </p>
+                                <div class="mt-1 flex flex-wrap gap-1.5">
+                                    <span
+                                        v-for="(v, idx) in item.settings.qurban_custom_variants"
+                                        :key="v.key ?? idx"
+                                        class="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1C1917] ring-1 ring-[#A7F3D0]"
+                                    >
+                                        {{ v.name }} ({{ v.max_shares }} slot)
+                                    </span>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Counters -->
@@ -240,6 +505,14 @@ const deletePeriod = (item: PeriodItem) => {
                             @click="activatePeriod(item)"
                         >
                             <CheckCircle2 class="h-3.5 w-3.5" /> Jadikan Aktif
+                        </button>
+                        <button
+                            v-else
+                            type="button"
+                            class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 text-xs font-bold text-[#B45309] hover:bg-[#FEF3C7]"
+                            @click="deactivatePeriod(item)"
+                        >
+                            <PowerOff class="h-3.5 w-3.5" /> Nonaktifkan
                         </button>
                         <button
                             type="button"
@@ -266,7 +539,7 @@ const deletePeriod = (item: PeriodItem) => {
         <!-- Modal Create/Edit -->
         <div v-if="modalOpen" class="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div class="absolute inset-0 bg-black/40" @click="modalOpen = false" />
-            <div class="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+            <div class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
                 <div class="mb-4 flex items-center justify-between">
                     <h3 class="text-lg font-extrabold text-[#1C1917]">
                         {{ editingItem ? 'Edit Periode' : 'Tambah Periode Baru' }}
@@ -281,26 +554,49 @@ const deletePeriod = (item: PeriodItem) => {
                 </div>
 
                 <form class="space-y-4" @submit.prevent="submitForm">
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Periode *</label>
-                        <input
-                            v-model="form.name"
-                            type="text"
-                            required
-                            :placeholder="form.type === 'idul_adha' ? 'Contoh: Idul Adha 1448 H / 2027' : 'Contoh: Ramadan 1448 H / 2027'"
-                            class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3.5 text-sm focus:border-[#065F46] focus:outline-none"
-                        />
-                        <p v-if="form.errors.name" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.name }}</p>
+                    <!-- Banner Auto-Suggest (khusus create) -->
+                    <div
+                        v-if="currentSuggestion?.source_period_name"
+                        class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#065F46]"
+                    >
+                        <p class="flex items-center gap-1.5">
+                            <Sparkles class="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                                Diisi otomatis dari referensi <strong>{{ currentSuggestion.source_period_name }}</strong> (+1 tahun).
+                            </span>
+                        </p>
+                        <button
+                            type="button"
+                            class="font-bold underline hover:no-underline"
+                            @click="applyAutoSuggest(form.type)"
+                        >
+                            Terapkan ulang
+                        </button>
                     </div>
 
-                    <div>
-                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Tipe Periode *</label>
-                        <select
-                            v-model="form.type"
-                            class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm focus:border-[#065F46] focus:outline-none"
-                        >
-                            <option v-for="t in periodTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
-                        </select>
+                    <div class="grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Tipe Periode *</label>
+                            <select
+                                v-model="form.type"
+                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm focus:border-[#065F46] focus:outline-none"
+                                @change="onTypeChange"
+                            >
+                                <option v-for="t in periodTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
+                            </select>
+                        </div>
+
+                        <div>
+                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Nama Periode *</label>
+                            <input
+                                v-model="form.name"
+                                type="text"
+                                required
+                                :placeholder="form.type === 'idul_adha' ? 'Contoh: Idul Adha 1448 H / 2027' : 'Contoh: Ramadan 1448 H / 2027'"
+                                class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3.5 text-sm focus:border-[#065F46] focus:outline-none"
+                            />
+                            <p v-if="form.errors.name" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.name }}</p>
+                        </div>
                     </div>
 
                     <div class="grid gap-3 sm:grid-cols-2">
@@ -363,13 +659,217 @@ const deletePeriod = (item: PeriodItem) => {
                         </div>
                     </div>
 
-                    <!-- Info Khusus Idul Adha -->
-                    <div
-                        v-else
-                        class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs text-[#065F46]"
-                    >
-                        Periode <strong>Idul Adha</strong> tidak menggunakan standar zakat fitrah atau fidyah.
-                        Jenis hewan, harga, dan kuota slot patungan diatur per ekor di menu <strong>Qurban</strong>.
+                    <!-- Pengaturan Khusus Idul Adha -->
+                    <div v-else class="space-y-4 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/40 p-4">
+                        <div>
+                            <p class="text-xs font-bold text-[#065F46] uppercase">Harga 3 Varian Standar (Opsional)</p>
+                            <p class="mt-0.5 text-[11px] text-[#57534E]">
+                                Kosongkan jika belum ditentukan. Minimal Rp100.000 per ekor dan Rp10.000 per bagian.
+                            </p>
+                        </div>
+
+                        <div class="grid gap-3">
+                            <!-- Sapi Hitam -->
+                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr_1fr] sm:items-center">
+                                <p class="text-xs font-bold text-[#1C1917]">Sapi Hitam</p>
+                                <div>
+                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                    <input
+                                        v-model.number="form.settings.qurban_prices.sapi_hitam.whole_price"
+                                        type="number"
+                                        min="100000"
+                                        step="50000"
+                                        placeholder="mis. 21000000"
+                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                    />
+                                    <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                        {{ errorsMap['settings.qurban_prices.sapi_hitam.whole_price'] }}
+                                    </p>
+                                </div>
+                                <div>
+                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
+                                    <input
+                                        v-model.number="form.settings.qurban_prices.sapi_hitam.share_price"
+                                        type="number"
+                                        min="10000"
+                                        step="10000"
+                                        placeholder="mis. 3000000"
+                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                    />
+                                    <p v-if="errorsMap['settings.qurban_prices.sapi_hitam.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                        {{ errorsMap['settings.qurban_prices.sapi_hitam.share_price'] }}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Sapi Coklat -->
+                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr_1fr] sm:items-center">
+                                <p class="text-xs font-bold text-[#1C1917]">Sapi Coklat</p>
+                                <div>
+                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                    <input
+                                        v-model.number="form.settings.qurban_prices.sapi_coklat.whole_price"
+                                        type="number"
+                                        min="100000"
+                                        step="50000"
+                                        placeholder="mis. 24500000"
+                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                    />
+                                    <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                        {{ errorsMap['settings.qurban_prices.sapi_coklat.whole_price'] }}
+                                    </p>
+                                </div>
+                                <div>
+                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga Patungan / Bag (Rp)</label>
+                                    <input
+                                        v-model.number="form.settings.qurban_prices.sapi_coklat.share_price"
+                                        type="number"
+                                        min="10000"
+                                        step="10000"
+                                        placeholder="mis. 3500000"
+                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                    />
+                                    <p v-if="errorsMap['settings.qurban_prices.sapi_coklat.share_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                        {{ errorsMap['settings.qurban_prices.sapi_coklat.share_price'] }}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <!-- Kambing -->
+                            <div class="grid gap-2 rounded-xl border border-[#E7E5E4] bg-white p-3 sm:grid-cols-[120px_1fr] sm:items-center">
+                                <p class="text-xs font-bold text-[#1C1917]">Kambing</p>
+                                <div>
+                                    <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                    <input
+                                        v-model.number="form.settings.qurban_prices.kambing.whole_price"
+                                        type="number"
+                                        min="100000"
+                                        step="50000"
+                                        placeholder="mis. 3000000"
+                                        class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                    />
+                                    <p v-if="errorsMap['settings.qurban_prices.kambing.whole_price']" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                        {{ errorsMap['settings.qurban_prices.kambing.whole_price'] }}
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Varian Tambahan Manual -->
+                        <div class="space-y-2.5 border-t border-[#A7F3D0] pt-3">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p class="text-xs font-bold text-[#065F46] uppercase">Varian Tambahan Manual (Opsional)</p>
+                                    <p class="text-[11px] text-[#57534E]">Contoh: Domba, Sapi Limosin. Maksimal 20 varian.</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    :disabled="form.settings.qurban_custom_variants.length >= 20"
+                                    class="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#A7F3D0] bg-white px-2.5 text-xs font-bold text-[#065F46] hover:bg-[#ECFDF5] disabled:opacity-50"
+                                    @click="addCustomVariant"
+                                >
+                                    <Plus class="h-3.5 w-3.5" /> Tambah Varian
+                                </button>
+                            </div>
+
+                            <p v-if="form.settings.qurban_custom_variants.length === 0" class="text-xs text-[#78716C] italic">
+                                Belum ada varian tambahan.
+                            </p>
+
+                            <div
+                                v-for="(variant, idx) in form.settings.qurban_custom_variants"
+                                :key="idx"
+                                class="space-y-2 rounded-xl border border-[#E7E5E4] bg-white p-3"
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="grid flex-1 gap-2 sm:grid-cols-[1.5fr_1fr_80px]">
+                                        <div>
+                                            <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Nama Varian *</label>
+                                            <input
+                                                v-model="variant.name"
+                                                type="text"
+                                                required
+                                                maxlength="80"
+                                                placeholder="mis. Domba Garut"
+                                                class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs"
+                                            />
+                                            <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.name`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                                {{ errorsMap[`settings.qurban_custom_variants.${idx}.name`] }}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Jenis *</label>
+                                            <select
+                                                v-model="variant.animal_kind"
+                                                class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2 text-xs"
+                                                @change="onVariantKindChange(variant)"
+                                            >
+                                                <option value="sapi">Sapi</option>
+                                                <option value="kambing">Kambing</option>
+                                                <option value="domba">Domba</option>
+                                            </select>
+                                            <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.animal_kind`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                                {{ errorsMap[`settings.qurban_custom_variants.${idx}.animal_kind`] }}
+                                            </p>
+                                        </div>
+                                        <div>
+                                            <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Slot *</label>
+                                            <input
+                                                v-model.number="variant.max_shares"
+                                                type="number"
+                                                required
+                                                min="1"
+                                                max="20"
+                                                :disabled="variant.animal_kind !== 'sapi'"
+                                                class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2 text-xs tabular-nums disabled:cursor-not-allowed disabled:opacity-60"
+                                            />
+                                            <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.max_shares`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                                {{ errorsMap[`settings.qurban_custom_variants.${idx}.max_shares`] }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        class="mt-4 inline-flex min-h-9 items-center justify-center rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 text-[#B91C1C]"
+                                        aria-label="Hapus varian"
+                                        @click="removeCustomVariant(idx)"
+                                    >
+                                        <Trash2 class="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
+
+                                <div class="grid gap-2 sm:grid-cols-2">
+                                    <div>
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga 1 Ekor (Rp)</label>
+                                        <input
+                                            v-model.number="variant.whole_price"
+                                            type="number"
+                                            min="100000"
+                                            step="50000"
+                                            placeholder="Opsional"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.whole_price`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap[`settings.qurban_custom_variants.${idx}.whole_price`] }}
+                                        </p>
+                                    </div>
+                                    <div v-if="variant.max_shares > 1">
+                                        <label class="mb-0.5 block text-[10px] font-semibold text-[#78716C]">Harga / Bagian (Rp)</label>
+                                        <input
+                                            v-model.number="variant.share_price"
+                                            type="number"
+                                            min="10000"
+                                            step="10000"
+                                            placeholder="Opsional"
+                                            class="min-h-9 w-full rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-xs tabular-nums"
+                                        />
+                                        <p v-if="errorsMap[`settings.qurban_custom_variants.${idx}.share_price`]" class="mt-0.5 text-[10px] text-[#B91C1C]">
+                                            {{ errorsMap[`settings.qurban_custom_variants.${idx}.share_price`] }}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <label class="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-[#1C1917]">

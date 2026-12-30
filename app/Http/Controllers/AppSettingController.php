@@ -80,6 +80,21 @@ class AppSettingController extends Controller
         );
 
         AppSetting::query()->firstOrCreate(
+            ['key' => 'qurban_payment_qris'],
+            [
+                'value' => [
+                    'qris_image_path' => null,
+                    'qris_label' => null,
+                    'bank_account_info' => null,
+                    'min_dp_per_share' => 500000,
+                    'min_dp_per_whole_goat' => 300000,
+                    'allow_on_site_payment' => true,
+                ],
+                'description' => 'Foto QRIS khusus Qurban, rekening cadangan, batas minimal DP, dan opsi bayar di tempat.',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
             ['key' => 'about_page'],
             [
                 'value' => [
@@ -126,10 +141,16 @@ class AppSettingController extends Controller
         $qrisSetting = $settings->firstWhere('key', 'payment_qris');
         $qrisPath = data_get($qrisSetting?->value, 'qris_image_path');
 
+        $qurbanQrisSetting = $settings->firstWhere('key', 'qurban_payment_qris');
+        $qurbanQrisPath = data_get($qurbanQrisSetting?->value, 'qris_image_path');
+
         return Inertia::render('Admin/AppSettings', [
             'settings' => $settings,
             'qrisImageUrl' => (is_string($qrisPath) && $qrisPath !== '' && Storage::disk('public')->exists($qrisPath))
                 ? Storage::disk('public')->url($qrisPath)
+                : null,
+            'qurbanQrisImageUrl' => (is_string($qurbanQrisPath) && $qurbanQrisPath !== '' && Storage::disk('public')->exists($qurbanQrisPath))
+                ? Storage::disk('public')->url($qurbanQrisPath)
                 : null,
         ]);
     }
@@ -163,11 +184,20 @@ class AppSettingController extends Controller
                 'value.zakat_enabled' => ['required', 'boolean'],
                 'value.takjil_enabled' => ['required', 'boolean'],
                 'value.zakat_rice_enabled' => ['sometimes', 'boolean'],
+                'value.qurban_enabled' => ['sometimes', 'boolean'],
             ],
             'payment_qris' => [
                 'value' => ['required', 'array'],
                 'value.qris_label' => ['nullable', 'string', 'max:120'],
                 'value.bank_account_info' => ['nullable', 'string', 'max:500'],
+            ],
+            'qurban_payment_qris' => [
+                'value' => ['required', 'array'],
+                'value.qris_label' => ['nullable', 'string', 'max:120'],
+                'value.bank_account_info' => ['nullable', 'string', 'max:500'],
+                'value.min_dp_per_share' => ['nullable', 'integer', 'min:0', 'max:50000000'],
+                'value.min_dp_per_whole_goat' => ['nullable', 'integer', 'min:0', 'max:50000000'],
+                'value.allow_on_site_payment' => ['sometimes', 'boolean'],
             ],
             'about_page' => [
                 'value' => ['required', 'array'],
@@ -217,8 +247,30 @@ class AppSettingController extends Controller
             $newValue['zakat_rice_enabled'] = array_key_exists('zakat_rice_enabled', $newValue)
                 ? (bool) $newValue['zakat_rice_enabled']
                 : (bool) ($current['zakat_rice_enabled'] ?? true);
+            $newValue['qurban_enabled'] = array_key_exists('qurban_enabled', $newValue)
+                ? (bool) $newValue['qurban_enabled']
+                : (bool) ($current['qurban_enabled'] ?? true);
         } elseif ($appSetting->key === 'payment_qris') {
             $newValue['qris_image_path'] = $current['qris_image_path'] ?? null;
+        } elseif ($appSetting->key === 'qurban_payment_qris') {
+            $newValue = [
+                'qris_image_path' => $current['qris_image_path'] ?? null,
+                'qris_label' => is_string($newValue['qris_label'] ?? null) && trim($newValue['qris_label']) !== ''
+                    ? trim($newValue['qris_label'])
+                    : null,
+                'bank_account_info' => is_string($newValue['bank_account_info'] ?? null) && trim($newValue['bank_account_info']) !== ''
+                    ? trim($newValue['bank_account_info'])
+                    : null,
+                'min_dp_per_share' => isset($newValue['min_dp_per_share']) && $newValue['min_dp_per_share'] !== ''
+                    ? max(0, (int) $newValue['min_dp_per_share'])
+                    : (int) ($current['min_dp_per_share'] ?? 0),
+                'min_dp_per_whole_goat' => isset($newValue['min_dp_per_whole_goat']) && $newValue['min_dp_per_whole_goat'] !== ''
+                    ? max(0, (int) $newValue['min_dp_per_whole_goat'])
+                    : (int) ($current['min_dp_per_whole_goat'] ?? 0),
+                'allow_on_site_payment' => array_key_exists('allow_on_site_payment', $newValue)
+                    ? (bool) $newValue['allow_on_site_payment']
+                    : (bool) ($current['allow_on_site_payment'] ?? true),
+            ];
         } elseif (in_array($appSetting->key, ['qurban_access', 'archive_access'], true)) {
             $newValue = [
                 'allow_operator' => (bool) ($newValue['allow_operator'] ?? false),
@@ -394,7 +446,7 @@ class AppSettingController extends Controller
     {
         Gate::authorize('update', $appSetting);
 
-        if ($appSetting->key !== 'payment_qris') {
+        if (! in_array($appSetting->key, ['payment_qris', 'qurban_payment_qris'], true)) {
             abort(404);
         }
 
@@ -407,9 +459,10 @@ class AppSettingController extends Controller
             'qris.max' => 'Ukuran maksimal foto QRIS adalah 2 MB.',
         ]);
 
+        $folder = $appSetting->key === 'qurban_payment_qris' ? 'qurban-payment-qris' : 'payment-qris';
         $oldValues = ['value' => $appSetting->value];
         $oldPath = data_get($appSetting->value, 'qris_image_path');
-        $newPath = $request->file('qris')->store('payment-qris', 'public');
+        $newPath = $request->file('qris')->store($folder, 'public');
 
         try {
             DB::transaction(function () use ($appSetting, $newPath, $oldValues, $request): void {
@@ -438,14 +491,16 @@ class AppSettingController extends Controller
             Storage::disk('public')->delete($oldPath);
         }
 
-        return back()->with('success', 'Foto QRIS berhasil diperbarui.');
+        $label = $appSetting->key === 'qurban_payment_qris' ? 'Foto QRIS Qurban' : 'Foto QRIS';
+
+        return back()->with('success', "{$label} berhasil diperbarui.");
     }
 
     public function deleteQris(Request $request, AppSetting $appSetting): RedirectResponse
     {
         Gate::authorize('update', $appSetting);
 
-        if ($appSetting->key !== 'payment_qris') {
+        if (! in_array($appSetting->key, ['payment_qris', 'qurban_payment_qris'], true)) {
             abort(404);
         }
 
@@ -474,6 +529,8 @@ class AppSettingController extends Controller
             Storage::disk('public')->delete($oldPath);
         }
 
-        return back()->with('success', 'Foto QRIS berhasil dihapus.');
+        $label = $appSetting->key === 'qurban_payment_qris' ? 'Foto QRIS Qurban' : 'Foto QRIS';
+
+        return back()->with('success', "{$label} berhasil dihapus.");
     }
 }

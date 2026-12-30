@@ -19,6 +19,9 @@ import {
     Wheat,
     X,
     ZoomIn,
+    CalendarClock,
+    Layers,
+    Sparkles,
 } from 'lucide-vue-next';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
@@ -46,6 +49,9 @@ const props = withDefaults(
             } | null;
         } | null;
         enabled: boolean;
+        periodMode?: 'ramadan' | 'idul_adha' | 'off_season';
+        periodActive?: boolean;
+        activePeriodName?: string | null;
         riceEnabled?: boolean;
         paymentQris?: {
             qris_image_url: string | null;
@@ -80,6 +86,24 @@ const proofInputRef = ref<HTMLInputElement | null>(null);
 const proofPreviewUrl = ref<string | null>(null);
 
 const isRiceEnabled = computed(() => props.riceEnabled !== false);
+
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    if (props.periodMode) return props.periodMode;
+    const globalMode = page.props.periodMode as 'ramadan' | 'idul_adha' | 'off_season' | undefined;
+    if (globalMode === 'ramadan' || globalMode === 'idul_adha' || globalMode === 'off_season') {
+        return globalMode;
+    }
+    return props.period ? 'ramadan' : 'off_season';
+});
+
+const isRamadanPeriod = computed(() => {
+    if (props.periodActive === false) return false;
+    return effectivePeriodMode.value === 'ramadan' && Boolean(props.period);
+});
+
+const displayActivePeriodName = computed(
+    () => props.activePeriodName ?? (page.props.activePeriod as { name?: string } | null | undefined)?.name ?? null,
+);
 
 const submittedRef = computed(() => {
     if (hideSubmitted.value) return null;
@@ -433,7 +457,46 @@ onBeforeUnmount(() => {
                 </div>
             </div>
 
-            <!-- Closed / No Active Period -->
+            <!-- Inactive / Wrong Period -->
+            <div v-else-if="!isRamadanPeriod" class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
+                <Layers v-if="effectivePeriodMode === 'idul_adha'" class="mx-auto mb-3 h-9 w-9 text-[#D97706]" />
+                <CalendarClock v-else class="mx-auto mb-3 h-9 w-9 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">Layanan Zakat Sedang Tidak Aktif</h2>
+                <p v-if="effectivePeriodMode === 'idul_adha'" class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini periode aktif adalah <strong>{{ displayActivePeriodName || 'Idul Adha' }}</strong>.
+                    Pengajuan zakat &amp; donasi Ramadan sedang tidak dibuka — silakan lihat informasi Qurban atau agenda masjid.
+                </p>
+                <p v-else class="mx-auto mt-1.5 max-w-md text-sm text-[#57534E]">
+                    Saat ini belum ada periode Ramadan yang aktif. Silakan cek <strong>Jadwal Rutin</strong> dan <strong>Event</strong>
+                    {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }} untuk kegiatan terbaru.
+                </p>
+                <div class="mt-5 flex flex-wrap justify-center gap-2.5">
+                    <Link
+                        v-if="effectivePeriodMode === 'idul_adha'"
+                        href="/info-qurban"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold"
+                    >
+                        <Layers class="h-4 w-4" />
+                        Lihat Info Qurban
+                    </Link>
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <CalendarClock class="h-4 w-4" />
+                        Jadwal Rutin
+                    </Link>
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Sparkles class="h-4 w-4 text-[#D97706]" />
+                        Event Masjid
+                    </Link>
+                </div>
+            </div>
+
+            <!-- Closed Toggle While Ramadan Active -->
             <div v-else-if="!period || !enabled" class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
                 <HeartHandshake class="mx-auto mb-3 h-9 w-9 text-[#D97706]" />
                 <h2 class="text-base font-bold text-[#1C1917]">Form Pengajuan Mandiri Sedang Ditutup</h2>

@@ -17,6 +17,8 @@ class QurbanAnimal extends Model
         'period_id',
         'animal_code',
         'animal_type',
+        'variant_key',
+        'variant_name',
         'max_shares',
         'label',
         'estimated_weight_kg',
@@ -47,6 +49,11 @@ class QurbanAnimal extends Model
     public function participants(): HasMany
     {
         return $this->hasMany(QurbanParticipant::class)->orderBy('id');
+    }
+
+    public function submissions(): HasMany
+    {
+        return $this->hasMany(QurbanSubmission::class, 'target_animal_id')->orderByDesc('id');
     }
 
     public function creator(): BelongsTo

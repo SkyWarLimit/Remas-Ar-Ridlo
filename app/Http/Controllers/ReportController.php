@@ -3,12 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PaymentMedium;
+use App\Enums\PeriodType;
+use App\Enums\QurbanAnimalType;
 use App\Enums\VerificationStatus;
 use App\Enums\ZakatCategory;
 use App\Models\AppSetting;
 use App\Models\Period;
+use App\Models\QurbanAnimal;
+use App\Models\QurbanParticipant;
 use App\Models\TakjilDonation;
 use App\Models\ZakatTransaction;
+use App\Services\QurbanService;
 use App\Services\ZakatService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -19,7 +24,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class ReportController extends Controller
 {
     public function __construct(
-        private readonly ZakatService $zakatService
+        private readonly ZakatService $zakatService,
+        private readonly QurbanService $qurbanService
     ) {}
 
     public function index(Request $request): Response
@@ -28,6 +34,7 @@ class ReportController extends Controller
 
         $activePeriod = Period::query()->where('is_active', true)->orderByDesc('id')->first();
         $canAccessArchive = AppSettingController::canUserAccessArchive($request->user());
+        $canViewQurban = $request->user()->can('viewAny', QurbanAnimal::class);
         [$selectedPeriodId, $selectedPeriod] = $this->resolveAuthorizedPeriod($request, $activePeriod, $canAccessArchive);
 
         $status = $request->string('status')->trim()->toString() ?: 'verified';
@@ -72,12 +79,61 @@ class ReportController extends Controller
                 ->sum('portion_count'),
         ] : null;
 
+        $qurbanSummary = null;
+        $qurbanRows = null;
+
+        if ($selectedPeriod && $canViewQurban && $selectedPeriod->type === PeriodType::IdulAdha) {
+            $qurbanSummary = $this->qurbanService->buildPeriodSummary($selectedPeriod->id);
+
+            $qurbanAnimals = QurbanAnimal::query()
+                ->where('period_id', $selectedPeriod->id)
+                ->with(['participants.submission:id,reference_code,receipt_code'])
+                ->orderBy('animal_type')
+                ->orderBy('animal_code')
+                ->get();
+
+            $qurbanRows = $qurbanAnimals->map(function (QurbanAnimal $animal): array {
+                $totalCollected = (int) $animal->participants->sum(fn (QurbanParticipant $p): int => (int) ($p->payment_amount ?? 0));
+                $sharesUsed = (int) $animal->participants->sum('share_count');
+
+                return [
+                    'id' => $animal->id,
+                    'animal_code' => $animal->animal_code,
+                    'animal_type' => $animal->animal_type->value,
+                    'animal_type_label' => $animal->animal_type->label(),
+                    'variant_name' => $animal->variant_name,
+                    'label' => $animal->label,
+                    'status' => $animal->status->value,
+                    'status_label' => $animal->status->label(),
+                    'max_shares' => $animal->max_shares,
+                    'shares_used' => $sharesUsed,
+                    'price_amount' => $animal->price_amount,
+                    'total_collected' => $totalCollected,
+                    'slaughter_date' => $animal->slaughter_date?->toDateString(),
+                    'participants_count' => $animal->participants->count(),
+                    'participants' => $animal->participants->map(fn (QurbanParticipant $p): array => [
+                        'id' => $p->id,
+                        'participant_name' => $p->participant_name,
+                        'on_behalf_of' => $p->on_behalf_of,
+                        'share_count' => $p->share_count,
+                        'payment_amount' => $p->payment_amount,
+                        'payment_status' => $p->payment_status->value,
+                        'payment_status_label' => $p->payment_status->label(),
+                        'reference_code' => $p->submission?->receipt_code ?? $p->submission?->reference_code,
+                    ])->values()->all(),
+                ];
+            })->values()->all();
+        }
+
         return Inertia::render('Reports/Index', [
             'periods' => $periods->values()->all(),
             'selectedPeriod' => $selectedPeriod,
             'officialSummary' => $selectedPeriod ? $this->zakatService->getPublicBoardSummary($selectedPeriod, 0) : null,
             'takjilSummary' => $takjilSummary,
             'rows' => $rows,
+            'qurbanSummary' => $qurbanSummary,
+            'qurbanRows' => $qurbanRows,
+            'canViewQurban' => $canViewQurban,
             'filters' => [
                 'period_id' => $selectedPeriodId,
                 'status' => $status,
@@ -167,6 +223,114 @@ class ReportController extends Controller
                                 $row['total_rice_kg'],
                                 $row['total_cash_amount'],
                             ]);
+                        }
+                    });
+            }
+
+            fclose($handle);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    public function exportQurbanCsv(Request $request): StreamedResponse
+    {
+        Gate::authorize('viewAny', QurbanAnimal::class);
+
+        $activePeriod = Period::query()->where('is_active', true)->orderByDesc('id')->first();
+        $canAccessArchive = AppSettingController::canUserAccessArchive($request->user());
+        [$selectedPeriodId] = $this->resolveAuthorizedPeriod($request, $activePeriod, $canAccessArchive);
+
+        $animalType = $request->string('animal_type')->trim()->toString();
+        $allowedTypes = array_map(fn (QurbanAnimalType $t): string => $t->value, QurbanAnimalType::cases());
+        if (! in_array($animalType, $allowedTypes, true)) {
+            $animalType = '';
+        }
+
+        $filename = 'laporan-qurban-remas-'.now()->format('Ymd-His').'.csv';
+
+        return response()->streamDownload(function () use ($selectedPeriodId, $animalType): void {
+            $handle = fopen('php://output', 'w');
+            if ($handle === false) {
+                return;
+            }
+
+            fwrite($handle, "\xEF\xBB\xBF");
+
+            fputcsv($handle, [
+                'Kode Hewan',
+                'Jenis Hewan',
+                'Varian',
+                'Label',
+                'Status Hewan',
+                'Tanggal Sembelih',
+                'Harga Hewan (Rp)',
+                'Nama Shohibul Qurban',
+                'Atas Nama',
+                'No. WA',
+                'Alamat',
+                'Jumlah Bagian',
+                'Nominal Bayar (Rp)',
+                'Status Bayar',
+                'Tampil di Papan',
+                'Kode Pengajuan',
+                'Catatan Peserta',
+            ]);
+
+            if ($selectedPeriodId) {
+                QurbanAnimal::query()
+                    ->where('period_id', $selectedPeriodId)
+                    ->when($animalType !== '', fn ($q) => $q->where('animal_type', $animalType))
+                    ->with(['participants.submission:id,reference_code,receipt_code'])
+                    ->orderBy('animal_type')
+                    ->orderBy('animal_code')
+                    ->chunk(100, function ($animals) use ($handle): void {
+                        foreach ($animals as $animal) {
+                            if ($animal->participants->isEmpty()) {
+                                fputcsv($handle, [
+                                    $this->safeCsvCell($animal->animal_code),
+                                    $this->safeCsvCell($animal->animal_type->label()),
+                                    $this->safeCsvCell($animal->variant_name ?? ''),
+                                    $this->safeCsvCell($animal->label ?? ''),
+                                    $this->safeCsvCell($animal->status->label()),
+                                    $this->safeCsvCell($animal->slaughter_date?->toDateString() ?? ''),
+                                    $animal->price_amount ?? 0,
+                                    '',
+                                    '',
+                                    '',
+                                    '',
+                                    0,
+                                    0,
+                                    '',
+                                    '',
+                                    '',
+                                    '',
+                                ]);
+
+                                continue;
+                            }
+
+                            foreach ($animal->participants as $p) {
+                                fputcsv($handle, [
+                                    $this->safeCsvCell($animal->animal_code),
+                                    $this->safeCsvCell($animal->animal_type->label()),
+                                    $this->safeCsvCell($animal->variant_name ?? ''),
+                                    $this->safeCsvCell($animal->label ?? ''),
+                                    $this->safeCsvCell($animal->status->label()),
+                                    $this->safeCsvCell($animal->slaughter_date?->toDateString() ?? ''),
+                                    $animal->price_amount ?? 0,
+                                    $this->safeCsvCell($p->participant_name),
+                                    $this->safeCsvCell($p->on_behalf_of ?? ''),
+                                    $this->safeCsvCell($p->phone),
+                                    $this->safeCsvCell($p->address),
+                                    $p->share_count,
+                                    $p->payment_amount ?? 0,
+                                    $this->safeCsvCell($p->payment_status->label()),
+                                    $p->show_on_board ? 'Ya' : 'Hamba Allah',
+                                    $this->safeCsvCell($p->submission?->receipt_code ?? $p->submission?->reference_code ?? ''),
+                                    $this->safeCsvCell($p->notes ?? ''),
+                                ]);
+                            }
                         }
                     });
             }

@@ -19,7 +19,7 @@ class SavePeriodRequest extends FormRequest
             'name' => ['required', 'string', 'max:150'],
             'type' => ['required', Rule::enum(PeriodType::class)],
             'start_date' => ['nullable', 'date'],
-            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'end_date' => ['nullable', 'date', Rule::when($this->filled('start_date'), ['after_or_equal:start_date']) ],
             'is_active' => ['sometimes', 'boolean'],
             'settings' => ['nullable', 'array'],
 
@@ -62,6 +62,12 @@ class SavePeriodRequest extends FormRequest
             'settings.qurban_custom_variants.*.animal_kind.required_with' => 'Jenis hewan varian tambahan wajib dipilih.',
             'settings.qurban_custom_variants.*.animal_kind.in' => 'Jenis hewan varian tambahan harus sapi, kambing, atau domba.',
             'settings.qurban_custom_variants.*.max_shares.required_with' => 'Jumlah bagian/slot varian tambahan wajib diisi.',
+            'settings.qurban_prices.sapi_hitam.share_price.min' => 'Harga patungan per bagian Sapi Hitam minimal Rp10.000.',
+            'settings.qurban_prices.sapi_coklat.share_price.min' => 'Harga patungan per bagian Sapi Coklat minimal Rp10.000.',
+            'settings.qurban_custom_variants.*.max_shares.min' => 'Jumlah bagian/slot varian tambahan minimal 1.',
+            'settings.qurban_custom_variants.*.max_shares.max' => 'Jumlah bagian/slot varian tambahan maksimal 20.',
+            'settings.qurban_custom_variants.*.whole_price.min' => 'Harga 1 ekor varian tambahan minimal Rp100.000.',
+            'settings.qurban_custom_variants.*.share_price.min' => 'Harga patungan per bagian varian tambahan minimal Rp10.000.',
         ];
     }
 }

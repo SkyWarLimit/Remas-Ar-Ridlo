@@ -9,12 +9,14 @@ use App\Enums\QurbanAnimalType;
 use App\Enums\VerificationStatus;
 use App\Enums\ZakatCategory;
 use App\Http\Requests\LookupZakatRequest;
+use App\Http\Requests\StoreQurbanSubmissionRequest;
 use App\Http\Requests\StoreTakjilDonationRequest;
 use App\Http\Requests\StoreZakatTransactionRequest;
 use App\Models\AppSetting;
 use App\Models\Event;
 use App\Models\Period;
 use App\Models\QurbanAnimal;
+use App\Models\QurbanSubmission;
 use App\Models\RoutineSchedule;
 use App\Models\ZakatTransaction;
 use App\Services\QurbanService;
@@ -59,6 +61,7 @@ class PublicPortalController extends Controller
                 'zakat_enabled' => true,
                 'zakat_rice_enabled' => true,
                 'takjil_enabled' => true,
+                'qurban_enabled' => true,
             ],
             'periodMode' => $activePeriod?->type?->value ?? 'off_season',
             'period' => $activePeriod ? [
@@ -133,9 +136,11 @@ class PublicPortalController extends Controller
         $isIdulAdhaActive = $activePeriod?->type === PeriodType::IdulAdha;
         $period = $isIdulAdhaActive ? $activePeriod : null;
 
-        $boardSetting = AppSetting::query()->where('key', 'public_board')->value('value');
+        $settings = $this->loadPublicSettings();
+        $boardSetting = $settings['public_board'] ?? [];
         $boardEnabled = (bool) data_get($boardSetting, 'enabled', true);
         $showList = (bool) data_get($boardSetting, 'show_qurban_list', true);
+        $qurbanEnabled = $isIdulAdhaActive && (bool) data_get($settings, 'self_service.qurban_enabled', true);
 
         $animalType = $request->string('animal_type')->trim()->toString();
         $allowedTypes = array_map(fn (QurbanAnimalType $t): string => $t->value, QurbanAnimalType::cases());
@@ -151,9 +156,11 @@ class PublicPortalController extends Controller
 
         $animals = null;
         $summary = null;
+        $incompleteCows = [];
 
         if ($period && $boardEnabled) {
             $summary = $this->qurbanService->buildPeriodSummary($period->id);
+            $incompleteCows = $this->qurbanService->getPublicIncompleteCows($period->id);
 
             if ($showList) {
                 $animals = QurbanAnimal::query()
@@ -185,13 +192,165 @@ class PublicPortalController extends Controller
             'activePeriodName' => $activePeriod?->name,
             'boardEnabled' => $boardEnabled,
             'showList' => $showList,
+            'qurbanEnabled' => $qurbanEnabled,
             'summary' => $summary,
+            'incompleteCows' => $incompleteCows,
             'animals' => $animals,
             'filters' => [
                 'animal_type' => $animalType,
                 'status' => $status,
             ],
+            'orgProfile' => $settings['org_profile'] ?? [],
+        ]);
+    }
+
+    public function createQurban(Request $request): Response
+    {
+        $activePeriod = $this->activePeriod();
+        $isIdulAdhaActive = $activePeriod?->type === PeriodType::IdulAdha;
+        $settings = $this->loadPublicSettings();
+
+        $prefillAnimalId = $request->integer('hewan') > 0 ? $request->integer('hewan') : null;
+
+        return Inertia::render('Public/QurbanForm', [
+            'period' => $isIdulAdhaActive ? [
+                'id' => $activePeriod->id,
+                'name' => $activePeriod->name,
+                'start_date' => $activePeriod->start_date?->toDateString(),
+                'end_date' => $activePeriod->end_date?->toDateString(),
+            ] : null,
+            'periodActive' => $isIdulAdhaActive,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
+            'enabled' => $isIdulAdhaActive && (bool) data_get($settings, 'self_service.qurban_enabled', true),
+            'variants' => $isIdulAdhaActive ? $this->qurbanService->getPeriodVariants($activePeriod) : [],
+            'incompleteCows' => $isIdulAdhaActive ? $this->qurbanService->getPublicIncompleteCows($activePeriod->id) : [],
+            'prefillAnimalId' => $prefillAnimalId,
+            'paymentQris' => $this->qurbanService->getPublicPaymentSettings(),
+            'orgProfile' => $settings['org_profile'] ?? [],
+        ]);
+    }
+
+    public function storeQurban(StoreQurbanSubmissionRequest $request): RedirectResponse
+    {
+        $activePeriod = $this->activePeriod();
+        if (! $activePeriod || $activePeriod->type !== PeriodType::IdulAdha) {
+            return back()
+                ->withErrors(['form' => 'Layanan pendaftaran qurban sedang tidak aktif karena saat ini di luar periode Idul Adha.'])
+                ->withInput();
+        }
+
+        try {
+            $submission = $this->qurbanService->submitSubmission(
+                $activePeriod,
+                $request->validated(),
+                $request->file('payment_proof'),
+                null
+            );
+        } catch (DomainException|InvalidArgumentException $e) {
+            return back()->withErrors(['form' => $e->getMessage()])->withInput();
+        }
+
+        return redirect()
+            ->route('public.qurban.create')
+            ->with('success', 'Pengajuan qurban berhasil dikirim dan sedang menunggu verifikasi panitia.')
+            ->with('submitted_qurban_reference', [
+                'code' => $submission->reference_code,
+                'status' => $submission->status->value,
+                'status_label' => $submission->status->label(),
+                'variant_name' => $submission->variant_name,
+                'share_count' => $submission->share_count,
+                'payment_plan' => $submission->payment_plan,
+            ]);
+    }
+
+    public function lookupQurbanForm(Request $request): Response
+    {
+        $activePeriod = $this->activePeriod();
+        $prefillCode = mb_strtoupper(trim($request->string('kode')->toString()));
+
+        return Inertia::render('Public/QurbanLookup', [
+            'prefillCode' => $prefillCode,
+            'lookupResult' => null,
+            'periodActive' => $activePeriod?->type === PeriodType::IdulAdha,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
             'orgProfile' => AppSetting::query()->where('key', 'org_profile')->value('value') ?? [],
+        ]);
+    }
+
+    public function lookupQurban(LookupZakatRequest $request): Response|RedirectResponse
+    {
+        $validated = $request->validated();
+        $code = $validated['code'];
+        $phoneInput = $validated['phone_verify'];
+
+        $query = QurbanSubmission::query()->with([
+            'period:id,name',
+            'targetAnimal:id,animal_code,animal_type,variant_name,label,status',
+        ]);
+
+        $submission = null;
+        if (preg_match('/^(?:QRB[\s\-]*)?REF[\s\-]*0*(\d+)$/', $code, $matches) === 1) {
+            if (strlen($matches[1]) <= 18) {
+                $id = (int) $matches[1];
+                if ($id > 0) {
+                    $submission = $query->where('id', $id)->first();
+                }
+            }
+        } else {
+            $submission = $query
+                ->where('reference_code', $code)
+                ->orWhere('receipt_code', $code)
+                ->first();
+        }
+
+        if (! $submission || ! $this->matchesLookupPhone($submission->contact_phone, $phoneInput)) {
+            return back()
+                ->withErrors([
+                    'lookup' => 'Data pengajuan qurban tidak ditemukan atau verifikasi nomor WhatsApp tidak cocok.',
+                ])
+                ->withInput();
+        }
+
+        $activePeriod = $this->activePeriod();
+        $displayCode = $submission->receipt_code ?: $submission->reference_code;
+        $orgProfile = AppSetting::query()->where('key', 'org_profile')->value('value') ?? [];
+
+        return Inertia::render('Public/QurbanLookup', [
+            'prefillCode' => $displayCode,
+            'periodActive' => $activePeriod?->type === PeriodType::IdulAdha,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
+            'lookupResult' => [
+                'reference_code' => $submission->reference_code,
+                'receipt_code' => $submission->receipt_code,
+                'status' => $submission->status->value,
+                'status_label' => $submission->status->label(),
+                'reject_reason' => $submission->status === VerificationStatus::Rejected
+                    ? $submission->reject_reason
+                    : null,
+                'contact_name_masked' => $this->maskName($submission->contact_name),
+                'phone_masked' => $this->maskPhone($submission->contact_phone),
+                'period_name' => $submission->period?->name,
+                'variant_name' => $submission->variant_name,
+                'animal_type_label' => $submission->animal_type->label(),
+                'registration_mode' => $submission->registration_mode,
+                'share_count' => $submission->share_count,
+                'payment_plan' => $submission->payment_plan,
+                'declared_payment_amount' => $submission->declared_payment_amount,
+                'estimated_total_amount' => $submission->estimated_total_amount,
+                'allocated_animal' => $submission->status === VerificationStatus::Verified && $submission->targetAnimal ? [
+                    'animal_code' => $submission->targetAnimal->animal_code,
+                    'variant_name' => $submission->targetAnimal->variant_name,
+                    'label' => $submission->targetAnimal->label,
+                    'status_label' => $submission->targetAnimal->status->label(),
+                ] : null,
+                'submitted_at' => $submission->created_at?->toIso8601String(),
+                'verified_at' => $submission->verified_at?->toIso8601String(),
+                'wa_committee_url' => $this->buildCommitteeWaUrl($orgProfile, (string) $displayCode, 'qurban'),
+            ],
+            'orgProfile' => $orgProfile,
         ]);
     }
 
@@ -307,6 +466,9 @@ class PublicPortalController extends Controller
             ->with('success', "Pendaftaran takjil hari ke-{$donation->ramadan_day} berhasil dikirim dan menunggu verifikasi panitia.");
     }
 
+    /**
+     * Kuitansi digital bertanda tangan (signed URL) tetap dapat dibuka lintas periode.
+     */
     public function receipt(ZakatTransaction $zakatTransaction): Response
     {
         if ($zakatTransaction->status !== VerificationStatus::Verified) {
@@ -346,17 +508,31 @@ class PublicPortalController extends Controller
 
     public function lookupZakatForm(Request $request): Response
     {
-        $prefillCode = mb_strtoupper(trim($request->string('kode')->toString()));
+        $activePeriod = $this->activePeriod();
+        $isRamadanActive = $activePeriod?->type === PeriodType::Ramadan;
+        $prefillCode = $isRamadanActive
+            ? mb_strtoupper(trim($request->string('kode')->toString()))
+            : '';
 
         return Inertia::render('Public/ZakatLookup', [
             'prefillCode' => $prefillCode,
             'lookupResult' => null,
+            'periodActive' => $isRamadanActive,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
             'orgProfile' => AppSetting::query()->where('key', 'org_profile')->value('value') ?? [],
         ]);
     }
 
     public function lookupZakat(LookupZakatRequest $request): Response|RedirectResponse
     {
+        $activePeriod = $this->activePeriod();
+        if (! $activePeriod || $activePeriod->type !== PeriodType::Ramadan) {
+            return back()->withErrors([
+                'lookup' => 'Layanan cek status zakat sedang tidak aktif karena saat ini berada di luar periode Ramadan.',
+            ]);
+        }
+
         $validated = $request->validated();
         $code = $validated['code'];
         $phoneInput = $validated['phone_verify'];
@@ -404,6 +580,9 @@ class PublicPortalController extends Controller
 
         return Inertia::render('Public/ZakatLookup', [
             'prefillCode' => $displayCode,
+            'periodActive' => true,
+            'periodMode' => PeriodType::Ramadan->value,
+            'activePeriodName' => $activePeriod->name,
             'lookupResult' => [
                 'reference_code' => $refCode,
                 'receipt_code' => $transaction->receipt_code,
@@ -701,7 +880,7 @@ class PublicPortalController extends Controller
         return str_repeat('•', max(strlen($digits) - 4, 4)).substr($digits, -4);
     }
 
-    private function buildCommitteeWaUrl(array $orgProfile, string $code): ?string
+    private function buildCommitteeWaUrl(array $orgProfile, string $code, string $module = 'zakat'): ?string
     {
         $raw = (string) ($orgProfile['whatsapp_committee'] ?? '');
         $digits = preg_replace('/\D+/', '', $raw) ?? '';
@@ -711,8 +890,9 @@ class PublicPortalController extends Controller
 
         $digits = $this->normalizePhoneDigits($digits);
         $mosqueName = $orgProfile['mosque_name'] ?? 'Masjid Ar-Ridlo';
+        $subject = $module === 'qurban' ? 'pendaftaran qurban' : 'zakat/donasi';
         $message = "Assalamu'alaikum Panitia {$mosqueName}.\n"
-            ."Saya ingin menanyakan status zakat/donasi saya dengan kode {$code}.";
+            ."Saya ingin menanyakan status {$subject} saya dengan kode {$code}.";
 
         return 'https://wa.me/'.$digits.'?text='.rawurlencode($message);
     }
@@ -728,7 +908,7 @@ class PublicPortalController extends Controller
     private function loadPublicSettings(): array
     {
         return AppSetting::query()
-            ->whereIn('key', ['org_profile', 'public_board', 'self_service', 'payment_qris'])
+            ->whereIn('key', ['org_profile', 'public_board', 'self_service', 'payment_qris', 'qurban_payment_qris'])
             ->pluck('value', 'key')
             ->all();
     }

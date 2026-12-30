@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, usePage } from '@inertiajs/vue3';
 import {
     CalendarClock,
     CalendarDays,
@@ -140,6 +140,7 @@ const props = defineProps<{
         zakat_rice_enabled?: boolean;
         takjil_enabled: boolean;
     };
+    periodMode?: 'ramadan' | 'idul_adha' | 'off_season';
     period: {
         id: number;
         name: string;
@@ -156,6 +157,7 @@ const props = defineProps<{
     upcomingEvents: EventItem[];
 }>();
 
+const page = usePage();
 const liveBoard = ref<BoardSummary | null>(props.board);
 const liveQurbanBoard = ref<QurbanBoardSummary | null>(props.qurbanBoard ?? null);
 const isRefreshing = ref(false);
@@ -175,7 +177,20 @@ watch(
     },
 );
 
-const isIdulAdha = computed(() => props.period?.type === 'idul_adha' || props.boardType === 'idul_adha');
+const effectivePeriodMode = computed<'ramadan' | 'idul_adha' | 'off_season'>(() => {
+    if (props.periodMode) return props.periodMode;
+    const globalMode = page.props.periodMode as 'ramadan' | 'idul_adha' | 'off_season' | undefined;
+    if (globalMode === 'ramadan' || globalMode === 'idul_adha' || globalMode === 'off_season') {
+        return globalMode;
+    }
+    if (props.period?.type === 'idul_adha' || props.boardType === 'idul_adha') return 'idul_adha';
+    if (props.period?.type === 'ramadan' || props.boardType === 'ramadan') return 'ramadan';
+    return 'off_season';
+});
+
+const isIdulAdha = computed(() => effectivePeriodMode.value === 'idul_adha');
+const isRamadan = computed(() => effectivePeriodMode.value === 'ramadan');
+const isOffSeason = computed(() => effectivePeriodMode.value === 'off_season');
 
 const categoryOrder = ['zakat_fitrah', 'zakat_mal', 'fidyah', 'infaq', 'sedekah'];
 
@@ -210,7 +225,7 @@ const qurbanProgressPercent = (used: number, max: number): number => {
 };
 
 const fetchBoard = async () => {
-    if (!props.board || isRefreshing.value) return;
+    if (!props.board || !isRamadan.value || isRefreshing.value) return;
     isRefreshing.value = true;
     try {
         const res = await fetch('/papan-zakat/data', {
@@ -229,7 +244,7 @@ const fetchBoard = async () => {
 };
 
 const fetchQurbanBoard = async () => {
-    if (!props.qurbanBoard || isRefreshing.value) return;
+    if (!props.qurbanBoard || !isIdulAdha.value || isRefreshing.value) return;
     isRefreshing.value = true;
     try {
         const res = await fetch('/papan-qurban/data', {
@@ -252,13 +267,13 @@ const formatItemAmount = (item: BoardItem): string => {
 };
 
 onMounted(() => {
-    if (props.board) {
+    if (props.board && isRamadan.value) {
         pollTimer = setInterval(() => {
             if (typeof document !== 'undefined' && !document.hidden) {
                 fetchBoard();
             }
         }, 30000);
-    } else if (props.qurbanBoard) {
+    } else if (props.qurbanBoard && isIdulAdha.value) {
         pollTimer = setInterval(() => {
             if (typeof document !== 'undefined' && !document.hidden) {
                 fetchQurbanBoard();
@@ -287,9 +302,21 @@ onUnmounted(() => {
                     <div class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold backdrop-blur-sm">
                         <span
                             class="h-2 w-2 rounded-full"
-                            :class="isIdulAdha ? 'bg-[#34D399]' : 'bg-[#F59E0B]'"
+                            :class="
+                                isIdulAdha
+                                    ? 'bg-[#34D399]'
+                                    : isRamadan
+                                      ? 'bg-[#F59E0B]'
+                                      : 'bg-white/75'
+                            "
                         />
-                        <span>{{ period?.name ?? (orgProfile.mosque_name || 'Masjid Ar-Ridlo') }}</span>
+                        <span>
+                            {{
+                                isOffSeason
+                                    ? `Portal Resmi • ${orgProfile.mosque_name || 'Masjid Ar-Ridlo'}`
+                                    : (period?.name ?? (orgProfile.mosque_name || 'Masjid Ar-Ridlo'))
+                            }}
+                        </span>
                     </div>
 
                     <div class="space-y-2">
@@ -297,16 +324,22 @@ onUnmounted(() => {
                             <template v-if="isIdulAdha">
                                 Layanan Qurban &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
                             </template>
-                            <template v-else>
+                            <template v-else-if="isRamadan">
                                 Layanan Zakat, Takjil &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
+                            </template>
+                            <template v-else>
+                                Portal Informasi &amp; Kegiatan {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
                             </template>
                         </h1>
                         <p class="max-w-xl text-sm leading-relaxed text-emerald-50/90 sm:text-base">
                             <template v-if="isIdulAdha">
                                 Pantau rekap hewan qurban, progres slot patungan sapi/kambing/domba, status penyembelihan, serta agenda kegiatan masjid langsung dari satu portal.
                             </template>
-                            <template v-else>
+                            <template v-else-if="isRamadan">
                                 Pantau rekap penerimaan zakat secara transparan, ajukan zakat atau donasi mandiri, dan cek ketersediaan slot takjil Ramadan langsung dari satu portal.
+                            </template>
+                            <template v-else>
+                                Simak jadwal kajian rutin, agenda event masjid, serta profil organisasi {{ orgProfile.organization_name || 'Remas Ar-Ridlo' }}. Layanan musiman Zakat, Takjil, dan Qurban akan tampil otomatis saat periodenya aktif.
                             </template>
                         </p>
                     </div>
@@ -328,7 +361,7 @@ onUnmounted(() => {
                         </Link>
                     </div>
 
-                    <div v-else class="flex flex-wrap gap-3 pt-1">
+                    <div v-else-if="isRamadan" class="flex flex-wrap gap-3 pt-1">
                         <Link
                             href="/ajukan-zakat"
                             class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
@@ -344,11 +377,28 @@ onUnmounted(() => {
                             Lihat Jadwal Takjil
                         </Link>
                     </div>
+
+                    <div v-else class="flex flex-wrap gap-3 pt-1">
+                        <Link
+                            href="/agenda-rutin"
+                            class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
+                        >
+                            <CalendarClock class="h-4 w-4" />
+                            Lihat Jadwal Rutin
+                        </Link>
+                        <Link
+                            href="/kegiatan"
+                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
+                        >
+                            <Sparkles class="h-4 w-4" />
+                            Lihat Event Masjid
+                        </Link>
+                    </div>
                 </div>
             </section>
 
             <!-- Papan Rekap Zakat Live (Ramadan) -->
-            <section v-if="liveBoard && !isIdulAdha" class="space-y-5">
+            <section v-if="liveBoard && isRamadan" class="space-y-5">
                 <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                     <div class="space-y-1">
                         <div class="flex items-center gap-2.5">
@@ -751,7 +801,41 @@ onUnmounted(() => {
                 </div>
             </section>
 
-            <!-- Info When Board Disabled / No Period -->
+            <!-- Neutral Off-Season Info -->
+            <section v-else-if="isOffSeason" class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
+                <CalendarClock class="mx-auto mb-2.5 h-8 w-8 text-[#065F46]" />
+                <h2 class="text-base font-bold text-[#1C1917]">
+                    Belum Ada Periode Musiman Aktif
+                </h2>
+                <p class="mx-auto mt-1 max-w-lg text-sm text-[#57534E]">
+                    Layanan Zakat, Takjil, dan Qurban dibuka sesuai periode yang diaktifkan panitia. Silakan cek <strong>Jadwal Rutin</strong>, <strong>Event</strong>, dan profil {{ orgProfile.organization_name || 'Remas Ar-Ridlo' }}.
+                </p>
+                <div class="mt-4 flex flex-wrap justify-center gap-2.5">
+                    <Link
+                        href="/agenda-rutin"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-bold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <CalendarClock class="h-4 w-4" />
+                        Jadwal Rutin
+                    </Link>
+                    <Link
+                        href="/kegiatan"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Sparkles class="h-4 w-4 text-[#D97706]" />
+                        Event Masjid
+                    </Link>
+                    <Link
+                        href="/tentang"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Info class="h-4 w-4 text-[#065F46]" />
+                        Tentang Kami
+                    </Link>
+                </div>
+            </section>
+
+            <!-- Info When Board Disabled on Active Period -->
             <section v-else class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
                 <CalendarRange v-if="isIdulAdha" class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
                 <HeartHandshake v-else class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
@@ -759,7 +843,7 @@ onUnmounted(() => {
                     {{ isIdulAdha ? 'Papan Rekap Qurban Sedang Tidak Ditampilkan' : 'Papan Rekap Zakat Sedang Tidak Ditampilkan' }}
                 </h2>
                 <p class="mt-1 text-sm text-[#57534E]">
-                    Silakan pantau kembali saat periode aktif atau hubungi panitia {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}.
+                    Silakan pantau kembali saat papan dibuka atau hubungi panitia {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}.
                 </p>
             </section>
 

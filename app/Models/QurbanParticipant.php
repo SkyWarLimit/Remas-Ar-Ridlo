@@ -10,6 +10,7 @@ class QurbanParticipant extends Model
 {
     protected $fillable = [
         'qurban_animal_id',
+        'qurban_submission_id',
         'participant_name',
         'on_behalf_of',
         'phone',
@@ -37,6 +38,11 @@ class QurbanParticipant extends Model
     public function animal(): BelongsTo
     {
         return $this->belongsTo(QurbanAnimal::class, 'qurban_animal_id');
+    }
+
+    public function submission(): BelongsTo
+    {
+        return $this->belongsTo(QurbanSubmission::class, 'qurban_submission_id');
     }
 
     public function creator(): BelongsTo
