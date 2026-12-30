@@ -150,6 +150,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/periode', [PeriodController::class, 'store'])->name('periods.store');
         Route::put('/periode/{period}', [PeriodController::class, 'update'])->name('periods.update');
         Route::post('/periode/{period}/activate', [PeriodController::class, 'activate'])->name('periods.activate');
+        Route::delete('/periode/{period}', [PeriodController::class, 'destroy'])->name('periods.destroy');
 
         Route::prefix('admin')->name('admin.')->group(function () {
             Route::get('/pengaturan', [AppSettingController::class, 'index'])->name('settings.index');

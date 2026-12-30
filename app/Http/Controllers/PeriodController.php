@@ -30,7 +30,7 @@ class PeriodController extends Controller
         Gate::authorize('viewAny', Period::class);
 
         $periods = Period::query()
-            ->withCount(['zakatTransactions', 'takjilDonations', 'letters', 'events', 'qurbanAnimals'])
+            ->withCount(['zakatTransactions', 'takjilDonations', 'qurbanAnimals', 'letters', 'events'])
             ->orderByDesc('is_active')
             ->orderByDesc('id')
             ->get();
@@ -160,5 +160,54 @@ class PeriodController extends Controller
         $this->qurbanService->forgetPublicBoardCache($period->id);
 
         return back()->with('success', "Periode {$period->name} kini aktif.");
+    }
+
+    public function destroy(Request $request, Period $period): RedirectResponse
+    {
+        Gate::authorize('delete', $period);
+
+        if ($period->is_active) {
+            return back()->with('error', 'Periode yang sedang aktif tidak dapat dihapus. Aktifkan periode lain terlebih dahulu.');
+        }
+
+        $period->loadCount(['zakatTransactions', 'takjilDonations', 'qurbanAnimals', 'letters', 'events']);
+
+        $totalRelated = $period->zakat_transactions_count
+            + $period->takjil_donations_count
+            + $period->qurban_animals_count
+            + $period->letters_count
+            + $period->events_count;
+
+        if ($totalRelated > 0) {
+            return back()->with(
+                'error',
+                "Periode {$period->name} tidak dapat dihapus karena masih memiliki {$totalRelated} data terkait (zakat/takjil/qurban/surat/event)."
+            );
+        }
+
+        DB::transaction(function () use ($period, $request): void {
+            $oldValues = [
+                'name' => $period->name,
+                'type' => $period->type->value,
+                'start_date' => $period->start_date?->toDateString(),
+                'end_date' => $period->end_date?->toDateString(),
+            ];
+
+            $this->activityLog->log(
+                'period.deleted',
+                $period,
+                $oldValues,
+                null,
+                $request->user()
+            );
+
+            $period->delete();
+        });
+
+        $this->zakatService->forgetPublicBoardCache($period->id);
+        $this->takjilService->forgetCalendarCache($period->id);
+        $this->qurbanService->forgetPublicBoardCache($period->id);
+
+        return back()->with('success', "Periode {$period->name} berhasil dihapus.");
     }
 }

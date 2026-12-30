@@ -5,6 +5,7 @@ import {
     CheckCircle2,
     Pencil,
     Plus,
+    Trash2,
     X,
 } from 'lucide-vue-next';
 import { ref } from 'vue';
@@ -25,6 +26,7 @@ interface PeriodItem {
     } | null;
     zakat_transactions_count: number;
     takjil_donations_count: number;
+    qurban_animals_count?: number;
     letters_count: number;
     events_count: number;
 }
@@ -86,10 +88,11 @@ const openEdit = (item: PeriodItem) => {
 
 const submitForm = () => {
     const cleanTransform = (data: ReturnType<typeof form.data>) => ({
-    ...data,
-    start_date: data.start_date || null,
-    end_date: data.end_date || null,
-});
+        ...data,
+        start_date: data.start_date || null,
+        end_date: data.end_date || null,
+        settings: data.type === 'ramadan' ? data.settings : null,
+    });
 
     if (editingItem.value) {
         form.transform(cleanTransform).put(`/periode/${editingItem.value.id}`, {
@@ -111,6 +114,24 @@ const submitForm = () => {
 const activatePeriod = (item: PeriodItem) => {
     router.post(`/periode/${item.id}/activate`, {}, { preserveScroll: true });
 };
+
+const canDeletePeriod = (item: PeriodItem) => {
+    if (item.is_active) return false;
+    const total =
+        item.zakat_transactions_count +
+        item.takjil_donations_count +
+        item.letters_count +
+        item.events_count +
+        (item.qurban_animals_count ?? 0);
+    return total === 0;
+};
+
+const deletePeriod = (item: PeriodItem) => {
+    if (!confirm(`Yakin ingin menghapus periode "${item.name}"? Tindakan ini tidak dapat dibatalkan.`)) {
+        return;
+    }
+    router.delete(`/periode/${item.id}`, { preserveScroll: true });
+};
 </script>
 
 <template>
@@ -122,7 +143,7 @@ const activatePeriod = (item: PeriodItem) => {
                 <div>
                     <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">Periode Kegiatan</h2>
                     <p class="mt-0.5 text-sm text-[#57534E]">
-                        Atur periode aktif dan nominal standar beras/uang per jiwa serta fidyah per hari.
+                        Atur periode aktif (Ramadan atau Idul Adha) beserta nominal standar zakat untuk periode Ramadan.
                     </p>
                 </div>
                 <button
@@ -168,8 +189,11 @@ const activatePeriod = (item: PeriodItem) => {
                             </span>
                         </div>
 
-                        <!-- Standards -->
-                        <div class="grid grid-cols-3 gap-2 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-center text-xs">
+                        <!-- Standards (Khusus Ramadan) -->
+                        <div
+                            v-if="item.type === 'ramadan'"
+                            class="grid grid-cols-3 gap-2 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-center text-xs"
+                        >
                             <div>
                                 <p class="text-[10px] font-bold text-[#78716C] uppercase">Beras/Jiwa</p>
                                 <p class="mt-0.5 font-extrabold text-[#B45309] tabular-nums">
@@ -190,16 +214,25 @@ const activatePeriod = (item: PeriodItem) => {
                             </div>
                         </div>
 
+                        <!-- Info Khusus Idul Adha -->
+                        <div
+                            v-else
+                            class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#065F46]"
+                        >
+                            Jenis hewan, harga, dan kuota slot patungan diatur per ekor di menu <strong>Qurban</strong>.
+                        </div>
+
                         <!-- Counters -->
                         <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#57534E] tabular-nums">
                             <span><strong>{{ item.zakat_transactions_count }}</strong> zakat</span>
                             <span><strong>{{ item.takjil_donations_count }}</strong> takjil</span>
+                            <span v-if="item.qurban_animals_count !== undefined"><strong>{{ item.qurban_animals_count }}</strong> qurban</span>
                             <span><strong>{{ item.letters_count }}</strong> surat</span>
                             <span><strong>{{ item.events_count }}</strong> event</span>
                         </div>
                     </div>
 
-                    <div v-if="canManage" class="flex items-center justify-end gap-2 border-t border-[#E7E5E4] pt-3">
+                    <div v-if="canManage" class="flex flex-wrap items-center justify-end gap-2 border-t border-[#E7E5E4] pt-3">
                         <button
                             v-if="!item.is_active"
                             type="button"
@@ -214,6 +247,16 @@ const activatePeriod = (item: PeriodItem) => {
                             @click="openEdit(item)"
                         >
                             <Pencil class="h-3.5 w-3.5" /> Edit
+                        </button>
+                        <button
+                            v-if="!item.is_active"
+                            type="button"
+                            :disabled="!canDeletePeriod(item)"
+                            :title="canDeletePeriod(item) ? 'Hapus periode ini' : 'Periode masih memiliki data terkait'"
+                            class="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 text-xs font-semibold text-[#B91C1C] hover:bg-[#FEE2E2] disabled:cursor-not-allowed disabled:opacity-45"
+                            @click="deletePeriod(item)"
+                        >
+                            <Trash2 class="h-3.5 w-3.5" /> Hapus
                         </button>
                     </div>
                 </article>
@@ -244,7 +287,7 @@ const activatePeriod = (item: PeriodItem) => {
                             v-model="form.name"
                             type="text"
                             required
-                            placeholder="Contoh: Ramadan 1448 H / 2027"
+                            :placeholder="form.type === 'idul_adha' ? 'Contoh: Idul Adha 1448 H / 2027' : 'Contoh: Ramadan 1448 H / 2027'"
                             class="min-h-11 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3.5 text-sm focus:border-[#065F46] focus:outline-none"
                         />
                         <p v-if="form.errors.name" class="mt-1 text-xs text-[#B91C1C]">{{ form.errors.name }}</p>
@@ -280,7 +323,11 @@ const activatePeriod = (item: PeriodItem) => {
                         </div>
                     </div>
 
-                    <div class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
+                    <!-- Standar Nominal Khusus Ramadan -->
+                    <div
+                        v-if="form.type === 'ramadan'"
+                        class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4"
+                    >
                         <p class="text-xs font-bold text-[#065F46] uppercase">Standar Nominal Periode</p>
                         <div class="grid gap-3 sm:grid-cols-3">
                             <div>
@@ -314,6 +361,15 @@ const activatePeriod = (item: PeriodItem) => {
                                 />
                             </div>
                         </div>
+                    </div>
+
+                    <!-- Info Khusus Idul Adha -->
+                    <div
+                        v-else
+                        class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs text-[#065F46]"
+                    >
+                        Periode <strong>Idul Adha</strong> tidak menggunakan standar zakat fitrah atau fidyah.
+                        Jenis hewan, harga, dan kuota slot patungan diatur per ekor di menu <strong>Qurban</strong>.
                     </div>
 
                     <label class="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-[#1C1917]">
