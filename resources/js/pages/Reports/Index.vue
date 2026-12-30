@@ -3,9 +3,10 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     Archive,
     CalendarDays,
-    CalendarRange,
     Download,
+    ExternalLink,
     FileSpreadsheet,
+    Layers,
     Lock,
     Printer,
     Users,
@@ -15,7 +16,17 @@ import {
 import { computed, ref, watch } from 'vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
-import { formatDateTime, formatKg, formatRupiah } from '@/lib/format';
+import {
+    formatDate,
+    formatDateTime,
+    formatKg,
+    formatRupiah,
+    qurbanAnimalStatusClass,
+    qurbanAnimalStatusLabel,
+    qurbanAnimalTypeLabel,
+    qurbanPaymentStatusClass,
+    qurbanPaymentStatusLabel,
+} from '@/lib/format';
 
 interface PaginationLink {
     url: string | null;
@@ -56,6 +67,57 @@ interface LedgerRow {
     total_cash_amount: number;
 }
 
+interface QurbanSummary {
+    total_animals: number;
+    total_slots_capacity: number;
+    total_slots_filled: number;
+    total_participants: number;
+    slaughtered_count: number;
+    distributed_count: number;
+    by_type?: Record<string, { label: string; count: number; slots_capacity: number; slots_filled: number }>;
+    by_status?: Record<string, { label: string; count: number }>;
+    total_price_amount?: number;
+    total_payment_amount?: number;
+}
+
+interface QurbanRowItem {
+    id?: number;
+    animal_id?: number;
+    animal_code: string;
+    animal_type: string;
+    animal_type_label?: string;
+    variant_name?: string | null;
+    label?: string | null;
+    max_shares?: number;
+    shares_used?: number;
+    participants_sum_share_count?: string | number | null;
+    participants_count?: number;
+    price_amount?: number | null;
+    total_paid_amount?: number | null;
+    slaughter_date?: string | null;
+    status?: string;
+    status_label?: string;
+    // Bila backend mengirim baris datar per-peserta:
+    participant_name?: string | null;
+    on_behalf_of?: string | null;
+    phone?: string | null;
+    address?: string | null;
+    share_count?: number;
+    payment_amount?: number | null;
+    payment_status?: string | null;
+    payment_status_label?: string | null;
+    animal_status?: string | null;
+    animal_status_label?: string | null;
+}
+
+interface PaginatedQurbanRows {
+    data: QurbanRowItem[];
+    links: PaginationLink[];
+    from: number | null;
+    to: number | null;
+    total: number;
+}
+
 const props = defineProps<{
     periods: PeriodOption[];
     selectedPeriod: { id: number; name: string; type?: string | null } | null;
@@ -78,9 +140,13 @@ const props = defineProps<{
         to: number | null;
         total: number;
     };
+    qurbanSummary?: QurbanSummary | null;
+    qurbanRows?: PaginatedQurbanRows | QurbanRowItem[] | null;
+    canViewQurban?: boolean;
     filters: {
         period_id: number | null;
         status: string;
+        animal_type?: string | null;
     };
     isReadOnly: boolean;
     canAccessArchive?: boolean;
@@ -90,12 +156,14 @@ const props = defineProps<{
 const page = usePage();
 const selectedPeriodId = ref(props.filters.period_id ? String(props.filters.period_id) : '');
 const selectedStatus = ref(props.filters.status || 'verified');
+const selectedAnimalType = ref(props.filters.animal_type || '');
 
 watch(
     () => props.filters,
     (filters) => {
         selectedPeriodId.value = filters.period_id ? String(filters.period_id) : '';
         selectedStatus.value = filters.status || 'verified';
+        selectedAnimalType.value = filters.animal_type || '';
     },
     { deep: true },
 );
@@ -123,8 +191,44 @@ const hasZakatData = computed(
         (props.takjilSummary?.pending_count ?? 0) > 0,
 );
 
+const qurbanRowList = computed<QurbanRowItem[]>(() => {
+    if (!props.qurbanRows) return [];
+    return Array.isArray(props.qurbanRows) ? props.qurbanRows : (props.qurbanRows.data ?? []);
+});
+
+const qurbanPagination = computed<PaginatedQurbanRows | null>(() => {
+    if (!props.qurbanRows || Array.isArray(props.qurbanRows)) return null;
+    return props.qurbanRows;
+});
+
+const isQurbanParticipantMode = computed(() =>
+    qurbanRowList.value.some((row) => typeof row.participant_name === 'string' && row.participant_name.length > 0),
+);
+
+const hasQurbanData = computed(
+    () => (props.qurbanSummary?.total_animals ?? 0) > 0 || qurbanRowList.value.length > 0,
+);
+
+const showTabs = computed(() => {
+    if (!props.selectedPeriod) return false;
+    return (isIdulAdhaSelected.value && hasZakatData.value) || (!isIdulAdhaSelected.value && props.canViewQurban !== false && hasQurbanData.value);
+});
+
+const activeTab = ref<'zakat' | 'qurban'>(isIdulAdhaSelected.value ? 'qurban' : 'zakat');
+
+watch(
+    [() => props.selectedPeriod?.id, effectiveSelectedType],
+    ([, type]) => {
+        activeTab.value = type === 'idul_adha' ? 'qurban' : 'zakat';
+    },
+);
+
+const showQurbanSection = computed(
+    () => Boolean(props.selectedPeriod) && (showTabs.value ? activeTab.value === 'qurban' : isIdulAdhaSelected.value),
+);
+
 const showZakatSection = computed(
-    () => Boolean(props.selectedPeriod) && (!isIdulAdhaSelected.value || hasZakatData.value),
+    () => Boolean(props.selectedPeriod) && !showQurbanSection.value,
 );
 
 const applyFilters = () => {
@@ -133,6 +237,7 @@ const applyFilters = () => {
         {
             period_id: selectedPeriodId.value || undefined,
             status: selectedStatus.value || 'verified',
+            animal_type: selectedAnimalType.value || undefined,
         },
         { preserveState: true, preserveScroll: true, replace: true },
     );
@@ -145,11 +250,22 @@ const exportCsvUrl = computed(() => {
     return `/laporan/export-csv?${params.toString()}`;
 });
 
+const exportQurbanCsvUrl = computed(() => {
+    const params = new URLSearchParams();
+    if (selectedPeriodId.value) params.set('period_id', selectedPeriodId.value);
+    if (selectedAnimalType.value) params.set('animal_type', selectedAnimalType.value);
+    return `/laporan/export-qurban-csv?${params.toString()}`;
+});
+
 const printUrl = computed(() => {
     const params = new URLSearchParams();
     if (selectedPeriodId.value) params.set('period_id', selectedPeriodId.value);
     return `/laporan/cetak?${params.toString()}`;
 });
+
+const qurbanModuleUrl = computed(() =>
+    selectedPeriodId.value ? `/qurban?period_id=${selectedPeriodId.value}` : '/qurban',
+);
 
 const categoryOrder = ['zakat_fitrah', 'zakat_mal', 'fidyah', 'infaq', 'sedekah'];
 const categorySummaryList = computed(() => {
@@ -158,6 +274,30 @@ const categorySummaryList = computed(() => {
         .filter((k) => props.officialSummary!.by_category[k])
         .map((k) => ({ key: k, ...props.officialSummary!.by_category[k] }));
 });
+
+const qurbanTypeList = computed(() => {
+    const byType = props.qurbanSummary?.by_type;
+    if (!byType) return [];
+    const orderedKeys = ['sapi', 'kambing', 'domba'];
+    const extras = Object.keys(byType).filter((k) => !orderedKeys.includes(k));
+    return [...orderedKeys, ...extras]
+        .filter((k) => byType[k])
+        .map((k) => ({ key: k, ...byType[k] }));
+});
+
+const qurbanStatusList = computed(() => {
+    const byStatus = props.qurbanSummary?.by_status;
+    if (!byStatus) return [];
+    return ['registered', 'paid', 'slaughtered', 'distributed', 'cancelled']
+        .filter((k) => byStatus[k])
+        .map((k) => ({ key: k, ...byStatus[k] }));
+});
+
+const qurbanSharesUsed = (row: QurbanRowItem): number =>
+    Number(row.shares_used ?? row.participants_sum_share_count ?? 0);
+
+const qurbanRowStatus = (row: QurbanRowItem): string =>
+    String(row.animal_status ?? row.status ?? 'registered');
 
 const cleanPageLabel = (label: string) => {
     if (label.includes('Previous')) return 'Sebelumnya';
@@ -205,10 +345,16 @@ const periodOptionLabel = (p: PeriodOption) => {
                         </span>
                     </div>
                     <p class="mt-0.5 text-sm text-[#57534E]">
-                        Rekap resmi terpisah antara beras (kg) dan uang (Rp), selaras format buku besar fisik.
+                        <template v-if="showQurbanSection">
+                            Rekap hewan, slot patungan, dan shohibul qurban per periode Idul Adha.
+                        </template>
+                        <template v-else>
+                            Rekap resmi terpisah antara beras (kg) dan uang (Rp), selaras format buku besar fisik.
+                        </template>
                     </p>
                 </div>
 
+                <!-- Actions Zakat -->
                 <div v-if="showZakatSection" class="flex flex-wrap gap-2">
                     <a
                         :href="exportCsvUrl"
@@ -225,6 +371,24 @@ const periodOptionLabel = (p: PeriodOption) => {
                         Cetak Format Buku Besar
                     </Link>
                 </div>
+
+                <!-- Actions Qurban -->
+                <div v-else-if="showQurbanSection && canViewQurban !== false" class="flex flex-wrap gap-2">
+                    <a
+                        :href="exportQurbanCsvUrl"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-2 rounded-xl px-4 text-xs font-bold shadow-sm"
+                    >
+                        <Download class="h-4 w-4" />
+                        Export CSV Qurban
+                    </a>
+                    <Link
+                        :href="qurbanModuleUrl"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-bold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <ExternalLink class="h-4 w-4" />
+                        Buka Modul Qurban
+                    </Link>
+                </div>
             </div>
 
             <!-- Info Arsip Banner -->
@@ -236,6 +400,36 @@ const periodOptionLabel = (p: PeriodOption) => {
                 <p>
                     Anda sedang melihat data <strong>arsip</strong> dari periode <strong>{{ selectedPeriod.name }}</strong> yang sudah tidak aktif.
                 </p>
+            </div>
+
+            <!-- Optional Tabs when both datasets exist -->
+            <div v-if="showTabs" class="inline-flex rounded-xl border border-[#E7E5E4] bg-white p-1">
+                <button
+                    type="button"
+                    class="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition"
+                    :class="
+                        activeTab === 'qurban'
+                            ? 'bg-[#065F46] text-white'
+                            : 'text-[#57534E] hover:text-[#1C1917]'
+                    "
+                    @click="activeTab = 'qurban'"
+                >
+                    <Layers class="h-3.5 w-3.5" />
+                    Rekap Qurban
+                </button>
+                <button
+                    type="button"
+                    class="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-bold transition"
+                    :class="
+                        activeTab === 'zakat'
+                            ? 'bg-[#065F46] text-white'
+                            : 'text-[#57534E] hover:text-[#1C1917]'
+                    "
+                    @click="activeTab = 'zakat'"
+                >
+                    <FileSpreadsheet class="h-3.5 w-3.5" />
+                    Buku Besar Zakat &amp; Takjil
+                </button>
             </div>
 
             <!-- Filters -->
@@ -256,6 +450,7 @@ const periodOptionLabel = (p: PeriodOption) => {
                         </option>
                     </select>
                 </div>
+
                 <div v-if="showZakatSection" class="min-w-[180px]">
                     <label class="mb-1 block text-xs font-semibold text-[#57534E]">Status Tabel &amp; CSV</label>
                     <select
@@ -267,6 +462,20 @@ const periodOptionLabel = (p: PeriodOption) => {
                         <option value="all">Semua status</option>
                         <option value="pending">Menunggu</option>
                         <option value="rejected">Ditolak</option>
+                    </select>
+                </div>
+
+                <div v-else-if="showQurbanSection && canViewQurban !== false" class="min-w-[180px]">
+                    <label class="mb-1 block text-xs font-semibold text-[#57534E]">Jenis Hewan (Tabel &amp; CSV)</label>
+                    <select
+                        v-model="selectedAnimalType"
+                        class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm focus:border-[#065F46] focus:outline-none"
+                        @change="applyFilters"
+                    >
+                        <option value="">Semua Jenis</option>
+                        <option value="sapi">Sapi</option>
+                        <option value="kambing">Kambing</option>
+                        <option value="domba">Domba</option>
                     </select>
                 </div>
 
@@ -304,20 +513,272 @@ const periodOptionLabel = (p: PeriodOption) => {
                 </p>
             </div>
 
-            <!-- Info Khusus Periode Idul Adha -->
-            <div
-                v-else-if="isIdulAdhaSelected && !hasZakatData"
-                class="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-6 text-center sm:p-8"
-            >
-                <CalendarRange class="mx-auto mb-2.5 h-8 w-8 text-[#065F46]" />
-                <h3 class="text-base font-bold text-[#065F46]">
-                    Periode {{ selectedPeriod.name }} (Idul Adha)
-                </h3>
-                <p class="mx-auto mt-1.5 max-w-xl text-sm text-[#065F46]/90">
-                    Tab rekap &amp; export CSV khusus <strong>Qurban</strong> akan ditambahkan pada pembaruan berikutnya (<strong>Batch 7</strong>).
-                    Saat ini halaman Laporan masih menampilkan buku besar Zakat &amp; Takjil untuk periode Ramadan — Anda dapat mengganti filter <strong>Periode</strong> di atas jika memiliki akses arsip.
-                </p>
-            </div>
+            <!-- Konten Rekap & Export Qurban -->
+            <template v-else-if="showQurbanSection">
+                <!-- Qurban Access Locked -->
+                <div
+                    v-if="canViewQurban === false"
+                    class="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-8 text-center"
+                >
+                    <Lock class="mx-auto mb-2.5 h-8 w-8 text-[#B45309]" />
+                    <h3 class="text-base font-bold text-[#1C1917]">Akses Laporan Qurban Terkunci</h3>
+                    <p class="mx-auto mt-1 max-w-md text-sm text-[#57534E]">
+                        Rekap dan export CSV Qurban untuk periode <strong>{{ selectedPeriod.name }}</strong> hanya dapat dibuka setelah System Admin mengaktifkan izin pada menu Pengaturan → Akses Modul Qurban.
+                    </p>
+                </div>
+
+                <template v-else>
+                    <!-- Qurban Summary KPIs -->
+                    <div v-if="qurbanSummary" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <div class="card-cash rounded-2xl p-5">
+                            <div class="flex items-center justify-between">
+                                <p class="text-xs font-bold text-[#065F46] uppercase">Total Hewan</p>
+                                <Layers class="h-5 w-5 text-[#065F46]" />
+                            </div>
+                            <p class="mt-2 text-2xl font-extrabold text-[#1C1917] tabular-nums">
+                                {{ qurbanSummary.total_animals }} Ekor
+                            </p>
+                        </div>
+
+                        <div class="card-rice rounded-2xl p-5">
+                            <div class="flex items-center justify-between">
+                                <p class="text-xs font-bold text-[#B45309] uppercase">Slot Terisi</p>
+                                <Wallet class="h-5 w-5 text-[#D97706]" />
+                            </div>
+                            <p class="mt-2 text-2xl font-extrabold text-[#1C1917] tabular-nums">
+                                {{ qurbanSummary.total_slots_filled }}
+                                <span class="text-base font-bold text-[#78716C]">/ {{ qurbanSummary.total_slots_capacity }}</span>
+                            </p>
+                        </div>
+
+                        <div class="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+                            <div class="flex items-center justify-between">
+                                <p class="text-xs font-bold text-[#57534E] uppercase">Shohibul Qurban</p>
+                                <Users class="h-5 w-5 text-[#065F46]" />
+                            </div>
+                            <p class="mt-2 text-2xl font-extrabold text-[#1C1917] tabular-nums">
+                                {{ qurbanSummary.total_participants }}
+                            </p>
+                            <p
+                                v-if="typeof qurbanSummary.total_payment_amount === 'number'"
+                                class="text-xs font-semibold text-[#065F46] tabular-nums"
+                            >
+                                Terbayar: {{ formatRupiah(qurbanSummary.total_payment_amount) }}
+                            </p>
+                        </div>
+
+                        <div class="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+                            <p class="text-xs font-bold text-[#57534E] uppercase">Status Eksekusi</p>
+                            <p class="mt-2 text-sm font-extrabold text-[#065F46] tabular-nums">
+                                Disembelih: {{ qurbanSummary.slaughtered_count }} ekor
+                            </p>
+                            <p class="text-xs font-semibold text-[#57534E] tabular-nums">
+                                Terdistribusi: {{ qurbanSummary.distributed_count }} ekor
+                            </p>
+                            <p
+                                v-if="typeof qurbanSummary.total_price_amount === 'number'"
+                                class="mt-0.5 text-[11px] text-[#78716C] tabular-nums"
+                            >
+                                Total nilai: {{ formatRupiah(qurbanSummary.total_price_amount) }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Qurban Breakdown Chips -->
+                    <div
+                        v-if="qurbanTypeList.length > 0 || qurbanStatusList.length > 0"
+                        class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                    >
+                        <div class="flex flex-wrap gap-2">
+                            <span
+                                v-for="t in qurbanTypeList"
+                                :key="t.key"
+                                class="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAFAF9] px-3 py-1 text-xs font-bold text-[#1C1917] tabular-nums"
+                            >
+                                <span>{{ t.label }}:</span>
+                                <span class="text-[#065F46]">{{ t.count }} ekor</span>
+                                <span class="text-[#78716C]">({{ t.slots_filled }}/{{ t.slots_capacity }})</span>
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <span
+                                v-for="st in qurbanStatusList"
+                                :key="st.key"
+                                class="rounded-full border px-2.5 py-0.5 text-[11px] font-bold tabular-nums"
+                                :class="qurbanAnimalStatusClass(st.key)"
+                            >
+                                {{ st.label }}: {{ st.count }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Qurban Table -->
+                    <div class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
+                        <div class="flex items-center justify-between border-b border-[#E7E5E4] px-5 py-4">
+                            <h3 class="flex items-center gap-2 text-sm font-bold text-[#1C1917]">
+                                <Layers class="h-4 w-4 text-[#065F46]" />
+                                Rincian Qurban ({{ selectedPeriod.name }})
+                            </h3>
+                        </div>
+
+                        <div v-if="qurbanRowList.length === 0" class="px-6 py-12 text-center text-sm font-semibold text-[#57534E]">
+                            Belum ada data qurban pada filter ini.
+                        </div>
+
+                        <!-- Mode Baris Datar Per-Peserta -->
+                        <div v-else-if="isQurbanParticipantMode" class="overflow-x-auto">
+                            <table class="w-full min-w-[980px] text-left text-xs">
+                                <thead class="border-b border-[#E7E5E4] bg-[#FAFAF9] font-bold text-[#57534E] uppercase">
+                                    <tr>
+                                        <th class="px-4 py-3">Kode &amp; Varian</th>
+                                        <th class="px-3 py-3">Shohibul Qurban</th>
+                                        <th class="px-3 py-3">Kontak &amp; Alamat</th>
+                                        <th class="px-3 py-3 text-right">Bagian</th>
+                                        <th class="px-3 py-3 text-right">Nominal Bayar</th>
+                                        <th class="px-3 py-3">Status Bayar</th>
+                                        <th class="px-4 py-3">Status Hewan</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-[#E7E5E4] tabular-nums">
+                                    <tr v-for="(row, idx) in qurbanRowList" :key="row.id ?? idx" class="hover:bg-[#FAFAF9]/70">
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <p class="font-extrabold text-[#1C1917]">{{ row.animal_code }}</p>
+                                            <p class="text-[11px] text-[#065F46]">
+                                                {{ row.variant_name || row.animal_type_label || qurbanAnimalTypeLabel(row.animal_type) }}
+                                            </p>
+                                        </td>
+                                        <td class="px-3 py-3">
+                                            <p class="font-semibold text-[#1C1917]">{{ row.participant_name || '—' }}</p>
+                                            <p v-if="row.on_behalf_of" class="text-[11px] text-[#78716C]">a.n. {{ row.on_behalf_of }}</p>
+                                        </td>
+                                        <td class="px-3 py-3 text-[#57534E]">
+                                            <p class="font-semibold text-[#1C1917]">{{ row.phone || '—' }}</p>
+                                            <p class="text-[11px]">{{ row.address || '—' }}</p>
+                                        </td>
+                                        <td class="px-3 py-3 text-right font-bold text-[#065F46]">
+                                            {{ row.share_count ?? 1 }} bag.
+                                        </td>
+                                        <td class="px-3 py-3 text-right font-bold text-[#1C1917] whitespace-nowrap">
+                                            {{ row.payment_amount != null ? formatRupiah(row.payment_amount) : '—' }}
+                                        </td>
+                                        <td class="px-3 py-3">
+                                            <span
+                                                v-if="row.payment_status"
+                                                class="inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                                                :class="qurbanPaymentStatusClass(row.payment_status)"
+                                            >
+                                                {{ row.payment_status_label || qurbanPaymentStatusLabel(row.payment_status) }}
+                                            </span>
+                                            <span v-else>—</span>
+                                        </td>
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <span
+                                                class="inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                                                :class="qurbanAnimalStatusClass(qurbanRowStatus(row))"
+                                            >
+                                                {{ row.animal_status_label || row.status_label || qurbanAnimalStatusLabel(qurbanRowStatus(row)) }}
+                                            </span>
+                                            <p v-if="row.slaughter_date" class="mt-0.5 text-[10px] text-[#78716C]">
+                                                {{ formatDate(row.slaughter_date) }}
+                                            </p>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <!-- Mode Baris Per-Hewan -->
+                        <div v-else class="overflow-x-auto">
+                            <table class="w-full min-w-[920px] text-left text-xs">
+                                <thead class="border-b border-[#E7E5E4] bg-[#FAFAF9] font-bold text-[#57534E] uppercase">
+                                    <tr>
+                                        <th class="px-4 py-3">Kode &amp; Label</th>
+                                        <th class="px-3 py-3">Jenis / Varian</th>
+                                        <th class="px-3 py-3 text-right">Slot Terisi</th>
+                                        <th class="px-3 py-3 text-right">Harga Hewan</th>
+                                        <th class="px-3 py-3 text-right">Total Bayar</th>
+                                        <th class="px-3 py-3">Jadwal Sembelih</th>
+                                        <th class="px-3 py-3">Status</th>
+                                        <th class="px-4 py-3 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-[#E7E5E4] tabular-nums">
+                                    <tr v-for="(row, idx) in qurbanRowList" :key="row.id ?? idx" class="hover:bg-[#FAFAF9]/70">
+                                        <td class="px-4 py-3 whitespace-nowrap">
+                                            <p class="font-extrabold text-[#1C1917]">{{ row.animal_code }}</p>
+                                            <p v-if="row.label" class="text-[11px] text-[#78716C]">{{ row.label }}</p>
+                                        </td>
+                                        <td class="px-3 py-3 font-semibold text-[#1C1917]">
+                                            {{ row.variant_name || row.animal_type_label || qurbanAnimalTypeLabel(row.animal_type) }}
+                                        </td>
+                                        <td class="px-3 py-3 text-right font-bold text-[#1C1917]">
+                                            {{ qurbanSharesUsed(row) }} / {{ row.max_shares ?? 1 }}
+                                            <span v-if="typeof row.participants_count === 'number'" class="font-normal text-[#78716C]">
+                                                ({{ row.participants_count }} org)
+                                            </span>
+                                        </td>
+                                        <td class="px-3 py-3 text-right whitespace-nowrap text-[#57534E]">
+                                            {{ row.price_amount != null ? formatRupiah(row.price_amount) : '—' }}
+                                        </td>
+                                        <td class="px-3 py-3 text-right font-bold text-[#065F46] whitespace-nowrap">
+                                            {{ row.total_paid_amount != null ? formatRupiah(row.total_paid_amount) : '—' }}
+                                        </td>
+                                        <td class="px-3 py-3 whitespace-nowrap text-[#57534E]">
+                                            {{ formatDate(row.slaughter_date ?? null) }}
+                                        </td>
+                                        <td class="px-3 py-3">
+                                            <span
+                                                class="inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                                                :class="qurbanAnimalStatusClass(qurbanRowStatus(row))"
+                                            >
+                                                {{ row.status_label || qurbanAnimalStatusLabel(qurbanRowStatus(row)) }}
+                                            </span>
+                                        </td>
+                                        <td class="px-4 py-3 text-right">
+                                            <Link
+                                                v-if="row.animal_id || row.id"
+                                                :href="`/qurban/${row.animal_id ?? row.id}`"
+                                                class="inline-flex items-center rounded-lg border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#1C1917] hover:border-[#065F46]/40 hover:text-[#065F46]"
+                                            >
+                                                Detail
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div
+                            v-if="qurbanPagination && qurbanPagination.links.length > 3"
+                            class="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7E5E4] bg-[#FAFAF9] px-5 py-3 text-xs"
+                        >
+                            <p class="text-[#57534E] tabular-nums">
+                                Menampilkan {{ qurbanPagination.from ?? 0 }}–{{ qurbanPagination.to ?? 0 }} dari {{ qurbanPagination.total }} data
+                            </p>
+                            <div class="flex flex-wrap gap-1">
+                                <template v-for="(link, i) in qurbanPagination.links" :key="i">
+                                    <Link
+                                        v-if="link.url"
+                                        :href="link.url"
+                                        preserve-scroll
+                                        class="rounded-lg border px-2.5 py-1 font-semibold"
+                                        :class="
+                                            link.active
+                                                ? 'border-[#065F46] bg-[#065F46] text-white'
+                                                : 'border-[#E7E5E4] bg-white text-[#57534E]'
+                                        "
+                                    >
+                                        {{ cleanPageLabel(link.label) }}
+                                    </Link>
+                                    <span v-else class="rounded-lg border border-[#E7E5E4] px-2.5 py-1 text-[#A8A29E]">
+                                        {{ cleanPageLabel(link.label) }}
+                                    </span>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </template>
 
             <!-- Konten Buku Besar Zakat & Takjil -->
             <template v-else-if="showZakatSection">

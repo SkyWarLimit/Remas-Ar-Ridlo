@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
+    AlertTriangle,
     ArrowLeft,
     Calendar,
     CalendarClock,
@@ -9,7 +10,9 @@ import {
     Layers,
     MapPin,
     Phone,
+    Search,
     Sparkles,
+    UserPlus,
     Users,
 } from 'lucide-vue-next';
 import { computed, ref } from 'vue';
@@ -31,6 +34,7 @@ interface QurbanPublicAnimal {
     animal_code: string;
     animal_type: 'sapi' | 'kambing' | 'domba';
     animal_type_label: string;
+    variant_name?: string | null;
     label: string | null;
     max_shares: number;
     shares_used: number;
@@ -38,6 +42,22 @@ interface QurbanPublicAnimal {
     status: string;
     status_label: string;
     participants: QurbanPublicParticipant[];
+}
+
+interface IncompleteCowItem {
+    id?: number;
+    animal_code: string;
+    variant_name?: string | null;
+    label?: string | null;
+    max_shares: number;
+    shares_used: number;
+    remaining_slots?: number;
+}
+
+interface IncompleteCowsPayload {
+    items?: IncompleteCowItem[];
+    count?: number;
+    total_remaining_slots?: number;
 }
 
 interface PaginationLink {
@@ -78,8 +98,10 @@ const props = defineProps<{
     activePeriodName?: string | null;
     boardEnabled: boolean;
     showList: boolean;
+    qurbanEnabled?: boolean;
     summary: QurbanSummary | null;
     animals: PaginatedAnimals | null;
+    incompleteCows?: IncompleteCowsPayload | IncompleteCowItem[] | null;
     filters: {
         animal_type: string;
         status: string;
@@ -108,9 +130,33 @@ const isIdulAdhaActive = computed(() => {
     return effectivePeriodMode.value === 'idul_adha' && Boolean(props.period);
 });
 
+const canRegisterOnline = computed(() => isIdulAdhaActive.value && props.qurbanEnabled !== false);
+
 const displayActivePeriodName = computed(
     () => props.activePeriodName ?? (page.props.activePeriod as { name?: string } | null | undefined)?.name ?? null,
 );
+
+const incompleteCowList = computed<IncompleteCowItem[]>(() => {
+    const raw = props.incompleteCows;
+    if (!raw) return [];
+    if (Array.isArray(raw)) return raw;
+    return Array.isArray(raw.items) ? raw.items : [];
+});
+
+const remainingSlotsOf = (cow: IncompleteCowItem): number => {
+    if (typeof cow.remaining_slots === 'number') {
+        return Math.max(0, cow.remaining_slots);
+    }
+    return Math.max(0, cow.max_shares - cow.shares_used);
+};
+
+const incompleteCowTotalSlots = computed(() => {
+    const raw = props.incompleteCows;
+    if (raw && !Array.isArray(raw) && typeof raw.total_remaining_slots === 'number') {
+        return raw.total_remaining_slots;
+    }
+    return incompleteCowList.value.reduce((sum, cow) => sum + remainingSlotsOf(cow), 0);
+});
 
 const animalTypeFilter = ref(props.filters.animal_type || '');
 const statusFilter = ref(props.filters.status || '');
@@ -155,16 +201,29 @@ const statusBadges = computed(() => {
         .map((key) => ({ key, ...props.summary!.by_status[key] }));
 });
 
-const waUrl = computed(() => {
+const buildWaUrl = (customText?: string): string | null => {
     const raw = String(props.orgProfile.whatsapp_committee ?? '');
     let digits = raw.replace(/\D+/g, '');
     if (!digits) return null;
     if (digits.startsWith('0')) digits = '62' + digits.slice(1);
     else if (digits.startsWith('8')) digits = '62' + digits;
     const mosque = props.orgProfile.mosque_name || 'Masjid Ar-Ridlo';
-    const text = `Assalamu'alaikum Panitia Qurban ${mosque}. Saya ingin menanyakan informasi pendaftaran hewan qurban.`;
+    const text =
+        customText ||
+        `Assalamu'alaikum Panitia Qurban ${mosque}. Saya ingin menanyakan informasi pendaftaran hewan qurban.`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-});
+};
+
+const waUrl = computed(() => buildWaUrl());
+
+const waOfferCowUrl = (cow: IncompleteCowItem): string | null => {
+    const mosque = props.orgProfile.mosque_name || 'Masjid Ar-Ridlo';
+    const name = cow.variant_name || 'Sapi';
+    const rem = remainingSlotsOf(cow);
+    return buildWaUrl(
+        `Assalamu'alaikum Panitia Qurban ${mosque}. Saya ingin menanyakan slot patungan ${name} (${cow.animal_code}) yang tersisa ${rem} slot.`,
+    );
+};
 
 const cleanPageLabel = (label: string): string => {
     return label
@@ -192,7 +251,10 @@ const cleanPageLabel = (label: string): string => {
                     <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1917] sm:text-3xl">
                         Info &amp; Rekap Qurban
                     </h1>
-                    <p v-if="period && isIdulAdhaActive">
+                    <p
+                        v-if="period && isIdulAdhaActive"
+                        class="flex flex-wrap items-center gap-2 text-sm text-[#57534E]"
+                    >
                         <span class="font-semibold text-[#065F46]">{{ period.name }}</span>
                         <span
                             v-if="!period.is_active"
@@ -203,16 +265,33 @@ const cleanPageLabel = (label: string): string => {
                     </p>
                 </div>
 
-                <a
-                    v-if="waUrl && isIdulAdhaActive"
-                    :href="waUrl"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="btn-emerald inline-flex min-h-10 w-fit items-center gap-2 rounded-xl px-4 text-xs font-bold"
-                >
-                    <Phone class="h-4 w-4" />
-                    Hubungi Panitia Qurban
-                </a>
+                <div class="flex flex-wrap items-center gap-2">
+                    <Link
+                        href="/cek-qurban"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-xs font-bold text-[#1C1917] hover:border-[#065F46]/40 hover:text-[#065F46]"
+                    >
+                        <Search class="h-4 w-4 text-[#065F46]" />
+                        Cek Status
+                    </Link>
+                    <Link
+                        v-if="canRegisterOnline"
+                        href="/ajukan-qurban"
+                        class="btn-emerald inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-bold"
+                    >
+                        <UserPlus class="h-4 w-4" />
+                        Daftar Qurban
+                    </Link>
+                    <a
+                        v-if="waUrl && isIdulAdhaActive"
+                        :href="waUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-bold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <Phone class="h-4 w-4" />
+                        Hubungi Panitia
+                    </a>
+                </div>
             </div>
 
             <!-- Inactive / Wrong Period -->
@@ -243,6 +322,13 @@ const cleanPageLabel = (label: string): string => {
                         class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 text-xs font-semibold text-[#065F46] hover:bg-[#D1FAE5]"
                     >
                         Jadwal Takjil
+                    </Link>
+                    <Link
+                        href="/cek-qurban"
+                        class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#1C1917] hover:bg-[#F5F5F4]"
+                    >
+                        <Search class="h-4 w-4 text-[#065F46]" />
+                        Cek Status Qurban
                     </Link>
                     <Link
                         href="/agenda-rutin"
@@ -346,6 +432,90 @@ const cleanPageLabel = (label: string): string => {
                     </div>
                 </div>
 
+                <!-- Open Cow Sharing Slots Banner (Public, Non-PII) -->
+                <section
+                    v-if="incompleteCowList.length > 0"
+                    class="space-y-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5"
+                >
+                    <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                        <div class="flex items-start gap-2.5">
+                            <AlertTriangle class="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+                            <div>
+                                <h2 class="text-sm font-extrabold text-[#1C1917]">
+                                    Slot Patungan Sapi Masih Tersedia ({{ incompleteCowTotalSlots }} slot)
+                                </h2>
+                                <p class="mt-0.5 text-xs text-[#57534E]">
+                                    Tersedia <strong>{{ incompleteCowList.length }}</strong> ekor sapi patungan yang belum penuh dan terbuka untuk jamaah.
+                                </p>
+                            </div>
+                        </div>
+
+                        <Link
+                            v-if="canRegisterOnline"
+                            href="/ajukan-qurban"
+                            class="btn-emerald inline-flex min-h-9 w-fit shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-bold"
+                        >
+                            <UserPlus class="h-3.5 w-3.5" />
+                            Ikut Patungan
+                        </Link>
+                    </div>
+
+                    <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        <div
+                            v-for="cow in incompleteCowList"
+                            :key="cow.id ?? cow.animal_code"
+                            class="flex flex-col justify-between gap-2 rounded-xl border border-[#FDE68A] bg-white p-3.5"
+                        >
+                            <div class="space-y-1">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <p class="text-sm font-extrabold text-[#1C1917] tabular-nums">
+                                            {{ cow.animal_code }}
+                                        </p>
+                                        <p class="truncate text-xs font-semibold text-[#065F46]">
+                                            {{ cow.variant_name || 'Sapi' }}
+                                            <template v-if="cow.label"> • {{ cow.label }}</template>
+                                        </p>
+                                    </div>
+                                    <span class="shrink-0 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10px] font-bold text-[#B45309] tabular-nums">
+                                        Sisa {{ remainingSlotsOf(cow) }}
+                                    </span>
+                                </div>
+                                <div class="flex items-center justify-between text-[11px] font-semibold text-[#57534E] tabular-nums">
+                                    <span>Terisi {{ cow.shares_used }} / {{ cow.max_shares }} bagian</span>
+                                    <span>{{ progressPercent(cow.shares_used, cow.max_shares) }}%</span>
+                                </div>
+                                <div class="h-1.5 w-full overflow-hidden rounded-full bg-[#F5F5F4]">
+                                    <div
+                                        class="h-full rounded-full bg-[#D97706]"
+                                        :style="{ width: `${progressPercent(cow.shares_used, cow.max_shares)}%` }"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="flex items-center gap-2 pt-1">
+                                <Link
+                                    v-if="canRegisterOnline"
+                                    href="/ajukan-qurban"
+                                    class="inline-flex min-h-8 flex-1 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 text-[11px] font-bold text-[#065F46] hover:bg-[#D1FAE5]"
+                                >
+                                    Daftar Online
+                                </Link>
+                                <a
+                                    v-if="waOfferCowUrl(cow)"
+                                    :href="waOfferCowUrl(cow)!"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex min-h-8 items-center justify-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-[11px] font-semibold text-[#57534E] hover:text-[#065F46]"
+                                >
+                                    <Phone class="h-3 w-3" />
+                                    Tanya WA
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
                 <!-- List Section -->
                 <template v-if="showList && animals">
                     <!-- Filters -->
@@ -409,7 +579,7 @@ const cleanPageLabel = (label: string): string => {
                                         {{ animal.animal_code }}
                                     </p>
                                     <p class="text-xs font-semibold text-[#065F46]">
-                                        {{ animal.animal_type_label }}
+                                        {{ animal.variant_name || animal.animal_type_label }}
                                         <template v-if="animal.label"> • {{ animal.label }}</template>
                                     </p>
                                 </div>

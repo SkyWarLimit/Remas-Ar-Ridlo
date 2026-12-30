@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
+    AlertTriangle,
     ArrowLeft,
+    ArrowRightLeft,
     Eye,
     EyeOff,
     MapPin,
@@ -45,6 +47,7 @@ interface AnimalDetail {
     period_id: number;
     animal_code: string;
     animal_type: string;
+    variant_name?: string | null;
     max_shares: number;
     label: string | null;
     estimated_weight_kg: string | number | null;
@@ -57,6 +60,16 @@ interface AnimalDetail {
     participants: ParticipantItem[];
 }
 
+interface CowMoveOption {
+    id: number;
+    animal_code: string;
+    variant_name: string;
+    label: string | null;
+    max_shares: number;
+    shares_used: number;
+    remaining_slots: number;
+}
+
 interface OptionItem {
     value: string;
     label: string;
@@ -67,6 +80,7 @@ const props = defineProps<{
     animal: AnimalDetail;
     sharesUsed: number;
     sharesRemaining: number;
+    availableCowsForMove?: CowMoveOption[];
     animalTypes: OptionItem[];
     animalStatuses: OptionItem[];
     paymentStatuses: OptionItem[];
@@ -79,6 +93,16 @@ const progressPercent = computed(() => {
     if (props.animal.max_shares <= 0) return 0;
     return Math.min(100, Math.round((props.sharesUsed / props.animal.max_shares) * 100));
 });
+
+const isAnimalFinalized = computed(() =>
+    ['cancelled', 'slaughtered', 'distributed'].includes(props.animal.status),
+);
+
+const cowMoveOptions = computed<CowMoveOption[]>(() => props.availableCowsForMove ?? []);
+
+const canShowMoveButton = computed(
+    () => props.canManageParticipants && !isAnimalFinalized.value && cowMoveOptions.value.length > 0,
+);
 
 const dateInputValue = (val: string | null | undefined): string => {
     if (!val) return '';
@@ -212,6 +236,50 @@ const deleteParticipant = (p: ParticipantItem) => {
         preserveScroll: true,
     });
 };
+
+// --- Move Participant Modal (e.g. Kambing/Domba -> Slot Sapi) ---
+const showMoveModal = ref(false);
+const movingParticipant = ref<ParticipantItem | null>(null);
+
+const moveForm = useForm({
+    target_animal_id: '' as number | string,
+    cancel_empty_source: false,
+    note: '',
+});
+
+const moveFormError = computed(() => (moveForm.errors as Record<string, string | undefined>).move);
+
+const willSourceBecomeEmpty = computed(
+    () => Boolean(movingParticipant.value && props.animal.participants.length === 1),
+);
+
+const eligibleCowsCount = computed(() => {
+    if (!movingParticipant.value) return 0;
+    const needed = movingParticipant.value.share_count;
+    return cowMoveOptions.value.filter((cow) => cow.remaining_slots >= needed).length;
+});
+
+const openMoveModal = (p: ParticipantItem) => {
+    movingParticipant.value = p;
+    moveForm.clearErrors();
+    const firstFit = cowMoveOptions.value.find((cow) => cow.remaining_slots >= p.share_count);
+    moveForm.target_animal_id = firstFit ? firstFit.id : '';
+    moveForm.cancel_empty_source = false;
+    moveForm.note = '';
+    showMoveModal.value = true;
+};
+
+const submitMove = () => {
+    if (!movingParticipant.value || !moveForm.target_animal_id) return;
+
+    moveForm.post(`/qurban/${props.animal.id}/peserta/${movingParticipant.value.id}/pindah`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            showMoveModal.value = false;
+            movingParticipant.value = null;
+        },
+    });
+};
 </script>
 
 <template>
@@ -236,6 +304,12 @@ const deleteParticipant = (p: ParticipantItem) => {
                                 {{ animal.animal_code }}
                             </h2>
                             <span class="rounded-full border border-[#E7E5E4] bg-[#F5F5F4] px-2.5 py-0.5 text-xs font-bold text-[#1C1917]">
+                                {{ animal.variant_name || qurbanAnimalTypeLabel(animal.animal_type) }}
+                            </span>
+                            <span
+                                v-if="animal.variant_name && animal.variant_name.toLowerCase() !== qurbanAnimalTypeLabel(animal.animal_type).toLowerCase()"
+                                class="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#57534E]"
+                            >
                                 {{ qurbanAnimalTypeLabel(animal.animal_type) }}
                             </span>
                             <span
@@ -427,6 +501,16 @@ const deleteParticipant = (p: ParticipantItem) => {
                                 <td v-if="canManageParticipants" class="px-5 py-3.5 text-right align-top">
                                     <div class="inline-flex gap-1.5">
                                         <button
+                                            v-if="canShowMoveButton"
+                                            type="button"
+                                            class="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-1.5 text-[#B45309] hover:bg-[#FEF3C7]"
+                                            title="Pindahkan peserta ke slot sapi"
+                                            aria-label="Pindahkan peserta ke slot sapi"
+                                            @click="openMoveModal(p)"
+                                        >
+                                            <ArrowRightLeft class="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
                                             type="button"
                                             class="rounded-lg border border-[#E7E5E4] bg-white p-1.5 text-[#57534E] hover:text-[#065F46]"
                                             aria-label="Edit peserta"
@@ -479,7 +563,15 @@ const deleteParticipant = (p: ParticipantItem) => {
                                 {{ p.show_on_board ? (p.hide_address_on_board ? 'Nama tampil • Alamat sembunyi' : 'Nama & alamat tampil') : 'Hamba Allah' }}
                             </span>
                         </div>
-                        <div v-if="canManageParticipants" class="flex gap-2 pt-1">
+                        <div v-if="canManageParticipants" class="flex flex-wrap gap-2 pt-1">
+                            <button
+                                v-if="canShowMoveButton"
+                                type="button"
+                                class="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 text-xs font-semibold text-[#B45309]"
+                                @click="openMoveModal(p)"
+                            >
+                                <ArrowRightLeft class="h-3 w-3" /> Pindah ke Sapi
+                            </button>
                             <button
                                 type="button"
                                 class="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[#E7E5E4] bg-white px-3 text-xs font-semibold text-[#1C1917]"
@@ -769,6 +861,155 @@ const deleteParticipant = (p: ParticipantItem) => {
                             class="btn-emerald min-h-10 rounded-xl px-5 text-xs font-bold disabled:opacity-60"
                         >
                             {{ participantForm.processing ? 'Menyimpan...' : editingParticipant ? 'Simpan Perubahan' : 'Simpan Peserta' }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Modal Pindah Peserta ke Slot Sapi -->
+        <div v-if="showMoveModal && movingParticipant" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div class="absolute inset-0 bg-black/45" @click="showMoveModal = false" />
+            <div class="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E7E5E4] bg-white p-5 shadow-xl">
+                <div class="mb-4 flex items-center justify-between border-b border-[#E7E5E4] pb-3">
+                    <div>
+                        <h3 class="text-base font-extrabold text-[#1C1917]">Pindahkan Peserta ke Slot Sapi</h3>
+                        <p class="text-xs text-[#57534E]">
+                            Dari <strong>{{ animal.animal_code }}</strong> ({{ animal.variant_name || qurbanAnimalTypeLabel(animal.animal_type) }})
+                        </p>
+                    </div>
+                    <button type="button" class="rounded-lg p-1 text-[#57534E]" @click="showMoveModal = false">
+                        <X class="h-5 w-5" />
+                    </button>
+                </div>
+
+                <form class="space-y-4" @submit.prevent="submitMove">
+                    <div v-if="moveFormError" class="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs font-medium text-[#B91C1C]">
+                        {{ moveFormError }}
+                    </div>
+
+                    <div class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-xs">
+                        <p class="font-bold text-[#1C1917]">{{ movingParticipant.participant_name }}</p>
+                        <p v-if="movingParticipant.on_behalf_of" class="text-[#57534E]">
+                            a.n. {{ movingParticipant.on_behalf_of }}
+                        </p>
+                        <p class="mt-1 text-[#57534E] tabular-nums">
+                            Memindahkan <strong>{{ movingParticipant.share_count }} bagian</strong>
+                            <template v-if="movingParticipant.payment_amount !== null">
+                                • Tercatat bayar {{ formatRupiah(movingParticipant.payment_amount) }}
+                            </template>
+                        </p>
+                    </div>
+
+                    <div v-if="eligibleCowsCount === 0" class="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#B45309]">
+                        Belum ada sapi patungan yang memiliki sisa minimal {{ movingParticipant.share_count }} slot untuk peserta ini.
+                    </div>
+
+                    <div>
+                        <label class="mb-1.5 block text-xs font-semibold text-[#57534E]">Pilih Sapi Tujuan *</label>
+                        <div class="max-h-56 space-y-2 overflow-y-auto pr-1">
+                            <label
+                                v-for="cow in cowMoveOptions"
+                                :key="cow.id"
+                                class="flex cursor-pointer items-start justify-between gap-2 rounded-xl border p-3 text-xs transition"
+                                :class="[
+                                    cow.remaining_slots < movingParticipant.share_count
+                                        ? 'cursor-not-allowed border-[#E7E5E4] bg-[#F5F5F4] opacity-60'
+                                        : moveForm.target_animal_id === cow.id
+                                          ? 'border-[#065F46] bg-[#ECFDF5]'
+                                          : 'border-[#E7E5E4] bg-white hover:border-[#065F46]/40',
+                                ]"
+                            >
+                                <div class="flex items-start gap-2.5">
+                                    <input
+                                        v-model="moveForm.target_animal_id"
+                                        type="radio"
+                                        :value="cow.id"
+                                        :disabled="cow.remaining_slots < movingParticipant.share_count"
+                                        class="mt-0.5 h-4 w-4 accent-[#065F46]"
+                                    />
+                                    <div>
+                                        <p class="font-extrabold text-[#1C1917] tabular-nums">
+                                            {{ cow.animal_code }}
+                                            <span class="font-semibold text-[#065F46]">• {{ cow.variant_name }}</span>
+                                        </p>
+                                        <p v-if="cow.label" class="text-[11px] text-[#57534E]">{{ cow.label }}</p>
+                                        <p class="mt-0.5 text-[11px] text-[#78716C] tabular-nums">
+                                            Terisi {{ cow.shares_used }} / {{ cow.max_shares }} bagian
+                                        </p>
+                                    </div>
+                                </div>
+                                <span
+                                    class="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums"
+                                    :class="
+                                        cow.remaining_slots < movingParticipant.share_count
+                                            ? 'bg-[#E7E5E4] text-[#78716C]'
+                                            : 'border border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
+                                    "
+                                >
+                                    {{
+                                        cow.remaining_slots < movingParticipant.share_count
+                                            ? 'Slot kurang'
+                                            : `Sisa ${cow.remaining_slots}`
+                                    }}
+                                </span>
+                            </label>
+                        </div>
+                        <p v-if="moveForm.errors.target_animal_id" class="mt-1 text-xs text-[#B91C1C]">
+                            {{ moveForm.errors.target_animal_id }}
+                        </p>
+                    </div>
+
+                    <div
+                        v-if="willSourceBecomeEmpty"
+                        class="space-y-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5"
+                    >
+                        <p class="flex items-center gap-1.5 text-xs font-bold text-[#B45309]">
+                            <AlertTriangle class="h-4 w-4 shrink-0" />
+                            Hewan asal {{ animal.animal_code }} akan kosong tanpa peserta
+                        </p>
+                        <label class="flex cursor-pointer items-start gap-2.5 text-xs text-[#1C1917]">
+                            <input
+                                v-model="moveForm.cancel_empty_source"
+                                type="checkbox"
+                                class="mt-0.5 h-4 w-4 rounded accent-[#065F46]"
+                            />
+                            <span>
+                                Otomatis tandai hewan asal <strong>{{ animal.animal_code }}</strong> sebagai <strong>Dibatalkan</strong>.
+                            </span>
+                        </label>
+                    </div>
+
+                    <div>
+                        <label class="mb-1 block text-xs font-semibold text-[#57534E]">Catatan Perpindahan (opsional)</label>
+                        <textarea
+                            v-model="moveForm.note"
+                            rows="2"
+                            maxlength="300"
+                            placeholder="Contoh: Atas persetujuan jamaah, dialihkan dari kambing ke slot sapi kurang 1."
+                            class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
+                        />
+                        <p v-if="moveForm.errors.note" class="mt-1 text-xs text-[#B91C1C]">{{ moveForm.errors.note }}</p>
+                    </div>
+
+                    <p class="text-[11px] text-[#78716C]">
+                        Setelah dipindahkan, silakan periksa kembali nominal bayar &amp; status bayar peserta di halaman sapi tujuan bila ada selisih biaya.
+                    </p>
+
+                    <div class="flex justify-end gap-2 border-t border-[#E7E5E4] pt-4">
+                        <button
+                            type="button"
+                            class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-4 text-xs font-semibold text-[#57534E]"
+                            @click="showMoveModal = false"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="moveForm.processing || !moveForm.target_animal_id || eligibleCowsCount === 0"
+                            class="btn-emerald min-h-10 rounded-xl px-5 text-xs font-bold disabled:opacity-50"
+                        >
+                            {{ moveForm.processing ? 'Memindahkan...' : 'Pindahkan Peserta' }}
                         </button>
                     </div>
                 </form>

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
+    AlertTriangle,
     CalendarRange,
+    Check,
+    ChevronDown,
+    ChevronUp,
+    ClipboardCheck,
+    Copy,
     ExternalLink,
     Eye,
     Layers,
@@ -32,6 +38,7 @@ interface AnimalRow {
     period_id: number;
     animal_code: string;
     animal_type: string;
+    variant_name?: string | null;
     max_shares: number;
     label: string | null;
     estimated_weight_kg: string | number | null;
@@ -41,6 +48,23 @@ interface AnimalRow {
     participants_count: number;
     participants_sum_share_count: string | number | null;
     deleted_at: string | null;
+}
+
+interface IncompleteCowItem {
+    id: number;
+    animal_code: string;
+    variant_name?: string | null;
+    label?: string | null;
+    max_shares: number;
+    shares_used: number;
+    remaining_slots: number;
+}
+
+interface IncompleteCowsSummary {
+    items: IncompleteCowItem[];
+    count: number;
+    total_remaining_slots: number;
+    wa_offer_message: string;
 }
 
 interface PaginationLink {
@@ -78,8 +102,13 @@ const props = defineProps<{
     selectedPeriod: PeriodItem | null;
     animals: PaginatedAnimals;
     summary: SummaryData | null;
+    incompleteCows?: IncompleteCowsSummary | null;
+    pendingSubmissionsCount?: number;
+    periodVariants?: Array<Record<string, unknown>>;
+    qurbanPaymentSettings?: Record<string, unknown>;
     animalTypes: OptionItem[];
     animalStatuses: OptionItem[];
+    paymentStatuses?: OptionItem[];
     filters: {
         period_id: number | null;
         animal_type: string;
@@ -129,6 +158,47 @@ const progressPercent = (used: number, max: number): number => {
     if (max <= 0) return 0;
     return Math.min(100, Math.round((used / max) * 100));
 };
+
+// --- Banner Sapi Belum Penuh & Salin Pesan WA ---
+const showWaPreview = ref(false);
+const waCopied = ref(false);
+
+const hasIncompleteCows = computed(
+    () => Boolean(props.incompleteCows && props.incompleteCows.count > 0 && props.incompleteCows.items.length > 0),
+);
+
+const copyWaOfferMessage = async () => {
+    const text = props.incompleteCows?.wa_offer_message?.trim() ?? '';
+    if (!text) return;
+
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.left = '-9999px';
+            document.body.appendChild(textarea);
+            textarea.focus();
+            textarea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textarea);
+        }
+        waCopied.value = true;
+        window.setTimeout(() => {
+            waCopied.value = false;
+        }, 2500);
+    } catch {
+        showWaPreview.value = true;
+    }
+};
+
+const submissionsHref = computed(() =>
+    props.selectedPeriod?.id
+        ? `/qurban/pengajuan?period_id=${props.selectedPeriod.id}`
+        : '/qurban/pengajuan',
+);
 
 // --- Modal Tambah Hewan ---
 const showCreateModal = ref(false);
@@ -200,6 +270,20 @@ const cleanPageLabel = (label: string): string => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <Link
+                        v-if="periods.length > 0"
+                        :href="submissionsHref"
+                        class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 text-xs font-bold text-[#065F46] hover:bg-[#D1FAE5]"
+                    >
+                        <ClipboardCheck class="h-4 w-4" />
+                        Antrean Pengajuan
+                        <span
+                            v-if="(pendingSubmissionsCount ?? 0) > 0"
+                            class="inline-flex min-w-5 items-center justify-center rounded-full bg-[#D97706] px-1.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums"
+                        >
+                            {{ pendingSubmissionsCount }}
+                        </span>
+                    </Link>
+                    <Link
                         href="/info-qurban"
                         class="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#E7E5E4] bg-white px-3.5 text-xs font-semibold text-[#57534E] hover:text-[#065F46]"
                     >
@@ -240,6 +324,74 @@ const cleanPageLabel = (label: string): string => {
             </section>
 
             <template v-else>
+                <!-- Incomplete Cows Reminder Banner -->
+                <section
+                    v-if="hasIncompleteCows && incompleteCows"
+                    class="space-y-3 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-4 sm:p-5"
+                >
+                    <div class="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                        <div class="flex items-start gap-2.5">
+                            <AlertTriangle class="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+                            <div>
+                                <h3 class="text-sm font-extrabold text-[#1C1917]">
+                                    Pengingat: {{ incompleteCows.count }} Sapi Patungan Belum Penuh
+                                    <span class="font-bold text-[#B45309] tabular-nums">
+                                        (sisa {{ incompleteCows.total_remaining_slots }} slot)
+                                    </span>
+                                </h3>
+                                <p class="mt-0.5 text-xs text-[#57534E]">
+                                    Tawarkan slot yang tersisa kepada jamaah atau alihkan peserta kambing lewat menu <strong>Detail → Pindah</strong>.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                v-if="incompleteCows.wa_offer_message"
+                                type="button"
+                                class="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 text-xs font-bold text-[#065F46] hover:bg-[#D1FAE5]"
+                                @click="copyWaOfferMessage"
+                            >
+                                <Check v-if="waCopied" class="h-3.5 w-3.5" />
+                                <Copy v-else class="h-3.5 w-3.5" />
+                                {{ waCopied ? 'Pesan Tersalin!' : 'Salin Pesan WA' }}
+                            </button>
+                            <button
+                                v-if="incompleteCows.wa_offer_message"
+                                type="button"
+                                class="inline-flex min-h-9 items-center gap-1 rounded-xl border border-[#FDE68A] bg-white px-3 text-xs font-semibold text-[#57534E] hover:text-[#1C1917]"
+                                @click="showWaPreview = !showWaPreview"
+                            >
+                                {{ showWaPreview ? 'Tutup Teks' : 'Lihat Teks' }}
+                                <ChevronUp v-if="showWaPreview" class="h-3.5 w-3.5" />
+                                <ChevronDown v-else class="h-3.5 w-3.5" />
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap gap-2">
+                        <Link
+                            v-for="cow in incompleteCows.items"
+                            :key="cow.id"
+                            :href="`/qurban/${cow.id}`"
+                            class="inline-flex items-center gap-1.5 rounded-xl border border-[#FDE68A] bg-white px-3 py-1.5 text-xs font-bold text-[#1C1917] transition hover:border-[#065F46]/40 hover:text-[#065F46] tabular-nums"
+                        >
+                            <span>{{ cow.animal_code }}</span>
+                            <span v-if="cow.variant_name || cow.label" class="font-medium text-[#57534E]">
+                                • {{ cow.variant_name || cow.label }}
+                            </span>
+                            <span class="rounded-full bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] font-bold text-[#B45309]">
+                                {{ cow.shares_used }}/{{ cow.max_shares }} (sisa {{ cow.remaining_slots }})
+                            </span>
+                        </Link>
+                    </div>
+
+                    <div v-if="showWaPreview && incompleteCows.wa_offer_message" class="space-y-1.5 border-t border-[#FDE68A] pt-3">
+                        <p class="text-[11px] font-bold text-[#78716C] uppercase">Pratinjau Pesan WA Penawaran Slot</p>
+                        <pre class="max-h-48 overflow-y-auto rounded-xl border border-[#E7E5E4] bg-white p-3 font-sans text-xs whitespace-pre-wrap text-[#1C1917]">{{ incompleteCows.wa_offer_message }}</pre>
+                    </div>
+                </section>
+
                 <!-- Summary Cards -->
                 <div v-if="summary" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div class="card-cash rounded-2xl p-4">
@@ -290,13 +442,13 @@ const cleanPageLabel = (label: string): string => {
                         </div>
 
                         <div>
-                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Cari Kode / Label</label>
+                            <label class="mb-1 block text-xs font-semibold text-[#57534E]">Cari Kode / Varian / Label</label>
                             <div class="relative">
                                 <Search class="pointer-events-none absolute top-3 left-3 h-4 w-4 text-[#78716C]" />
                                 <input
                                     v-model="filterSearch"
                                     type="text"
-                                    placeholder="SP-001 / RT 02..."
+                                    placeholder="SP-001 / Sapi Hitam / RT 02..."
                                     class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] pr-3 pl-9 text-sm"
                                 />
                             </div>
@@ -370,7 +522,7 @@ const cleanPageLabel = (label: string): string => {
                             <thead class="border-b border-[#E7E5E4] bg-[#FAFAF9] text-xs font-bold text-[#57534E] uppercase">
                                 <tr>
                                     <th class="px-5 py-3">Kode &amp; Label</th>
-                                    <th class="px-4 py-3">Jenis</th>
+                                    <th class="px-4 py-3">Jenis / Varian</th>
                                     <th class="px-4 py-3">Slot Terisi</th>
                                     <th class="px-4 py-3">Harga (Privat)</th>
                                     <th class="px-4 py-3">Jadwal Sembelih</th>
@@ -385,7 +537,13 @@ const cleanPageLabel = (label: string): string => {
                                         <p v-if="animal.label" class="text-xs text-[#57534E]">{{ animal.label }}</p>
                                     </td>
                                     <td class="px-4 py-3.5 text-xs font-semibold text-[#1C1917]">
-                                        {{ qurbanAnimalTypeLabel(animal.animal_type) }}
+                                        <p>{{ animal.variant_name || qurbanAnimalTypeLabel(animal.animal_type) }}</p>
+                                        <p
+                                            v-if="animal.variant_name && animal.variant_name.toLowerCase() !== qurbanAnimalTypeLabel(animal.animal_type).toLowerCase()"
+                                            class="text-[11px] font-normal text-[#78716C]"
+                                        >
+                                            {{ qurbanAnimalTypeLabel(animal.animal_type) }}
+                                        </p>
                                     </td>
                                     <td class="px-4 py-3.5">
                                         <div class="w-36 space-y-1">
@@ -455,7 +613,9 @@ const cleanPageLabel = (label: string): string => {
                                 <div>
                                     <p class="font-extrabold text-[#1C1917] tabular-nums">
                                         {{ animal.animal_code }}
-                                        <span class="ml-1 text-xs font-semibold text-[#57534E]">• {{ qurbanAnimalTypeLabel(animal.animal_type) }}</span>
+                                        <span class="ml-1 text-xs font-semibold text-[#57534E]">
+                                            • {{ animal.variant_name || qurbanAnimalTypeLabel(animal.animal_type) }}
+                                        </span>
                                     </p>
                                     <p v-if="animal.label" class="text-xs text-[#57534E]">{{ animal.label }}</p>
                                 </div>
