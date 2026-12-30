@@ -24,6 +24,8 @@ class AppSettingController extends Controller
 {
     public const ABOUT_CACHE_KEY = 'public.about_page';
 
+    public const MOSQUE_ABOUT_CACHE_KEY = 'public.mosque_about_page';
+
     public const ARCHIVE_ACCESS_CACHE_KEY = 'settings.archive_access';
 
     public function __construct(
@@ -61,6 +63,31 @@ class AppSettingController extends Controller
         }
 
         return false;
+    }
+
+    public static function formatOfficersWithUrls(mixed $officers): array
+    {
+        if (! is_array($officers)) {
+            return [];
+        }
+
+        return collect($officers)
+            ->map(function ($item): array {
+                $photoPath = is_string($item['photo_path'] ?? null) && trim($item['photo_path']) !== ''
+                    ? trim($item['photo_path'])
+                    : null;
+
+                return [
+                    'role' => trim((string) ($item['role'] ?? '')),
+                    'name' => trim((string) ($item['name'] ?? '')),
+                    'photo_path' => $photoPath,
+                    'photo_url' => ($photoPath && Storage::disk('public')->exists($photoPath))
+                        ? Storage::disk('public')->url($photoPath)
+                        : null,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
     public function index(): Response
@@ -107,7 +134,24 @@ class AppSettingController extends Controller
                     'social_instagram' => null,
                     'email' => null,
                 ],
-                'description' => 'Konten halaman publik Tentang (/tentang): sejarah, visi, misi, pengurus inti, dan kontak tambahan.',
+                'description' => 'Konten halaman publik Tentang Remas (/tentang): sejarah, visi, misi, pengurus Remas, foto, dan kontak.',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
+            ['key' => 'mosque_about_page'],
+            [
+                'value' => [
+                    'headline' => null,
+                    'history' => null,
+                    'vision' => null,
+                    'mission' => null,
+                    'officers' => [],
+                    'maps_url' => null,
+                    'social_instagram' => null,
+                    'email' => null,
+                ],
+                'description' => 'Konten halaman publik Tentang Masjid (/tentang): sejarah, visi, misi, pengurus Takmir, foto, dan kontak.',
             ]
         );
 
@@ -137,6 +181,17 @@ class AppSettingController extends Controller
             ->with('updater:id,name')
             ->orderBy('key')
             ->get();
+
+        // Sisipkan photo_url untuk masing-masing pengurus Remas & Masjid
+        $settings->transform(function (AppSetting $setting): AppSetting {
+            if (in_array($setting->key, ['about_page', 'mosque_about_page'], true)) {
+                $value = is_array($setting->value) ? $setting->value : [];
+                $value['officers'] = self::formatOfficersWithUrls($value['officers'] ?? []);
+                $setting->value = $value;
+            }
+
+            return $setting;
+        });
 
         $qrisSetting = $settings->firstWhere('key', 'payment_qris');
         $qrisPath = data_get($qrisSetting?->value, 'qris_image_path');
@@ -199,7 +254,7 @@ class AppSettingController extends Controller
                 'value.min_dp_per_whole_goat' => ['nullable', 'integer', 'min:0', 'max:50000000'],
                 'value.allow_on_site_payment' => ['sometimes', 'boolean'],
             ],
-            'about_page' => [
+            'about_page', 'mosque_about_page' => [
                 'value' => ['required', 'array'],
                 'value.headline' => ['nullable', 'string', 'max:160'],
                 'value.history' => ['nullable', 'string', 'max:4000'],
@@ -208,6 +263,7 @@ class AppSettingController extends Controller
                 'value.officers' => ['nullable', 'array', 'max:20'],
                 'value.officers.*.role' => ['required_with:value.officers', 'string', 'max:80'],
                 'value.officers.*.name' => ['required_with:value.officers', 'string', 'max:120'],
+                'value.officers.*.photo_path' => ['nullable', 'string', 'max:255'],
                 'value.maps_url' => ['nullable', 'string', 'max:500', 'url:http,https'],
                 'value.social_instagram' => ['nullable', 'string', 'max:120'],
                 'value.email' => ['nullable', 'email', 'max:120'],
@@ -276,17 +332,45 @@ class AppSettingController extends Controller
                 'allow_operator' => (bool) ($newValue['allow_operator'] ?? false),
                 'allow_pengawas' => (bool) ($newValue['allow_pengawas'] ?? false),
             ];
-        } elseif ($appSetting->key === 'about_page') {
+        } elseif (in_array($appSetting->key, ['about_page', 'mosque_about_page'], true)) {
             $trimOrNull = fn (mixed $v): ?string => (is_string($v) && trim($v) !== '') ? trim($v) : null;
 
+            $existingPhotoPaths = collect($current['officers'] ?? [])
+                ->pluck('photo_path')
+                ->filter(fn ($p): bool => is_string($p) && trim($p) !== '')
+                ->values()
+                ->all();
+
             $officers = collect($newValue['officers'] ?? [])
-                ->map(fn ($item): array => [
-                    'role' => trim((string) ($item['role'] ?? '')),
-                    'name' => trim((string) ($item['name'] ?? '')),
-                ])
+                ->map(function ($item) use ($existingPhotoPaths): array {
+                    $photoPath = is_string($item['photo_path'] ?? null) ? trim($item['photo_path']) : '';
+                    // Hanya izinkan photo_path yang memang sudah tersimpan di setting ini
+                    $safePhotoPath = ($photoPath !== '' && in_array($photoPath, $existingPhotoPaths, true))
+                        ? $photoPath
+                        : null;
+
+                    return [
+                        'role' => trim((string) ($item['role'] ?? '')),
+                        'name' => trim((string) ($item['name'] ?? '')),
+                        'photo_path' => $safePhotoPath,
+                    ];
+                })
                 ->filter(fn (array $item): bool => $item['role'] !== '' && $item['name'] !== '')
                 ->values()
                 ->all();
+
+            $keptPhotoPaths = collect($officers)
+                ->pluck('photo_path')
+                ->filter()
+                ->all();
+
+            // Bersihkan file foto pengurus yang barisnya sudah dihapus saat simpan
+            $removedPhotoPaths = array_diff($existingPhotoPaths, $keptPhotoPaths);
+            foreach ($removedPhotoPaths as $removedPath) {
+                if (Storage::disk('public')->exists($removedPath)) {
+                    Storage::disk('public')->delete($removedPath);
+                }
+            }
 
             $newValue = [
                 'headline' => $trimOrNull($newValue['headline'] ?? null),
@@ -325,6 +409,10 @@ class AppSettingController extends Controller
             Cache::forget(self::ABOUT_CACHE_KEY);
         }
 
+        if ($appSetting->key === 'mosque_about_page') {
+            Cache::forget(self::MOSQUE_ABOUT_CACHE_KEY);
+        }
+
         if ($appSetting->key === 'qurban_access') {
             $this->qurbanService->forgetAccessCache();
         }
@@ -342,6 +430,118 @@ class AppSettingController extends Controller
         }
 
         return back()->with('success', "Pengaturan '{$appSetting->key}' berhasil disimpan.");
+    }
+
+    public function uploadOfficerPhoto(Request $request, AppSetting $appSetting, int $index): RedirectResponse
+    {
+        Gate::authorize('update', $appSetting);
+
+        if (! in_array($appSetting->key, ['about_page', 'mosque_about_page'], true)) {
+            abort(404);
+        }
+
+        $value = is_array($appSetting->value) ? $appSetting->value : [];
+        $officers = is_array($value['officers'] ?? null) ? array_values($value['officers']) : [];
+
+        if (! array_key_exists($index, $officers)) {
+            return back()->withErrors([
+                'photo' => 'Baris pengurus tidak ditemukan. Simpan daftar pengurus terlebih dahulu sebelum mengunggah foto.',
+            ]);
+        }
+
+        $request->validate([
+            'photo' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+        ], [
+            'photo.required' => 'Pilih file foto pengurus terlebih dahulu.',
+            'photo.image' => 'File harus berupa gambar yang valid.',
+            'photo.mimes' => 'Format foto harus PNG, JPG, JPEG, atau WebP (SVG tidak diizinkan demi keamanan).',
+            'photo.max' => 'Ukuran maksimal foto pengurus adalah 2 MB.',
+        ]);
+
+        $folder = $appSetting->key === 'mosque_about_page' ? 'officers/mosque' : 'officers/remas';
+        $oldValues = ['value' => $appSetting->value];
+        $oldPath = $officers[$index]['photo_path'] ?? null;
+        $newPath = $request->file('photo')->store($folder, 'public');
+
+        try {
+            DB::transaction(function () use ($appSetting, $value, $officers, $index, $newPath, $oldValues, $request): void {
+                $officers[$index]['photo_path'] = $newPath;
+                $value['officers'] = $officers;
+
+                $appSetting->update([
+                    'value' => $value,
+                    'updated_by' => $request->user()->id,
+                ]);
+
+                $this->activityLog->log(
+                    'setting.officer_photo_uploaded',
+                    $appSetting,
+                    $oldValues,
+                    ['key' => $appSetting->key, 'index' => $index, 'photo_path' => $newPath],
+                    $request->user()
+                );
+            });
+        } catch (Throwable $e) {
+            Storage::disk('public')->delete($newPath);
+            throw $e;
+        }
+
+        if (is_string($oldPath) && $oldPath !== '' && $oldPath !== $newPath && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        Cache::forget($appSetting->key === 'mosque_about_page' ? self::MOSQUE_ABOUT_CACHE_KEY : self::ABOUT_CACHE_KEY);
+
+        $label = $appSetting->key === 'mosque_about_page' ? 'pengurus Masjid' : 'pengurus Remas';
+
+        return back()->with('success', "Foto {$label} berhasil diperbarui.");
+    }
+
+    public function deleteOfficerPhoto(Request $request, AppSetting $appSetting, int $index): RedirectResponse
+    {
+        Gate::authorize('update', $appSetting);
+
+        if (! in_array($appSetting->key, ['about_page', 'mosque_about_page'], true)) {
+            abort(404);
+        }
+
+        $value = is_array($appSetting->value) ? $appSetting->value : [];
+        $officers = is_array($value['officers'] ?? null) ? array_values($value['officers']) : [];
+
+        if (! array_key_exists($index, $officers)) {
+            abort(404);
+        }
+
+        $oldValues = ['value' => $appSetting->value];
+        $oldPath = $officers[$index]['photo_path'] ?? null;
+
+        DB::transaction(function () use ($appSetting, $value, $officers, $index, $oldValues, $request): void {
+            $officers[$index]['photo_path'] = null;
+            $value['officers'] = $officers;
+
+            $appSetting->update([
+                'value' => $value,
+                'updated_by' => $request->user()->id,
+            ]);
+
+            $this->activityLog->log(
+                'setting.officer_photo_deleted',
+                $appSetting,
+                $oldValues,
+                ['key' => $appSetting->key, 'index' => $index],
+                $request->user()
+            );
+        });
+
+        if (is_string($oldPath) && $oldPath !== '' && Storage::disk('public')->exists($oldPath)) {
+            Storage::disk('public')->delete($oldPath);
+        }
+
+        Cache::forget($appSetting->key === 'mosque_about_page' ? self::MOSQUE_ABOUT_CACHE_KEY : self::ABOUT_CACHE_KEY);
+
+        $label = $appSetting->key === 'mosque_about_page' ? 'pengurus Masjid' : 'pengurus Remas';
+
+        return back()->with('success', "Foto {$label} berhasil dihapus.");
     }
 
     public function uploadLogo(Request $request, AppSetting $appSetting): RedirectResponse

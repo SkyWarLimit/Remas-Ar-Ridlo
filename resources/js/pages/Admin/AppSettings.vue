@@ -11,6 +11,7 @@ import {
     Shield,
     Trash2,
     Upload,
+    UserRound,
     X,
     ZoomIn,
 } from 'lucide-vue-next';
@@ -18,6 +19,14 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import LogoSettingsCard from '@/components/remas/LogoSettingsCard.vue';
 import StaffLayout from '@/layouts/StaffLayout.vue';
 import { formatDateTime, formatRupiah } from '@/lib/format';
+
+interface OfficerItem {
+    role: string;
+    name: string;
+    photo_path?: string | null;
+    photo_url?: string | null;
+    persisted?: boolean;
+}
 
 interface AppSettingItem {
     id: number;
@@ -40,7 +49,8 @@ const orgProfileSettingId = computed(
 
 const keyTitles: Record<string, string> = {
     org_profile: 'Profil Organisasi & Masjid',
-    about_page: 'Konten Halaman About (/tentang)',
+    about_page: 'Konten Halaman Tentang Remas (/tentang)',
+    mosque_about_page: 'Konten Halaman Tentang Masjid (/tentang)',
     letter_format: 'Format Penomoran Surat',
     public_board: 'Papan Rekap Publik Live',
     self_service: 'Layanan Mandiri Warga',
@@ -54,6 +64,8 @@ const drafts = reactive<Record<number, any>>({});
 const rawJsonDrafts = reactive<Record<number, string>>({});
 const savingId = ref<number | null>(null);
 const localErrors = reactive<Record<number, string>>({});
+
+const isAboutKey = (key: string): boolean => key === 'about_page' || key === 'mosque_about_page';
 
 const hydrateDrafts = (items: AppSettingItem[]) => {
     items.forEach((s) => {
@@ -84,7 +96,7 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
             cloned.min_dp_per_share = Number(cloned.min_dp_per_share ?? 500000);
             cloned.min_dp_per_whole_goat = Number(cloned.min_dp_per_whole_goat ?? 300000);
             cloned.allow_on_site_payment = Boolean(cloned.allow_on_site_payment ?? true);
-        } else if (s.key === 'about_page') {
+        } else if (isAboutKey(s.key)) {
             cloned.headline = cloned.headline ?? '';
             cloned.history = cloned.history ?? '';
             cloned.vision = cloned.vision ?? '';
@@ -93,10 +105,15 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
             cloned.social_instagram = cloned.social_instagram ?? '';
             cloned.email = cloned.email ?? '';
             cloned.officers = Array.isArray(cloned.officers)
-                ? cloned.officers.map((o: any) => ({
-                      role: String(o?.role ?? ''),
-                      name: String(o?.name ?? ''),
-                  }))
+                ? cloned.officers.map(
+                      (o: any): OfficerItem => ({
+                          role: String(o?.role ?? ''),
+                          name: String(o?.name ?? ''),
+                          photo_path: o?.photo_path ?? null,
+                          photo_url: o?.photo_url ?? null,
+                          persisted: true,
+                      }),
+                  )
                 : [];
         }
 
@@ -120,11 +137,83 @@ const addOfficer = (settingId: number) => {
         drafts[settingId].officers = [];
     }
     if (drafts[settingId].officers.length >= 20) return;
-    drafts[settingId].officers.push({ role: '', name: '' });
+    drafts[settingId].officers.push({
+        role: '',
+        name: '',
+        photo_path: null,
+        photo_url: null,
+        persisted: false,
+    });
 };
 
 const removeOfficer = (settingId: number, idx: number) => {
     drafts[settingId].officers.splice(idx, 1);
+};
+
+// --- Officer Photo Upload / Delete ---
+const officerPhotoInputRefs = reactive<Record<string, HTMLInputElement | null>>({});
+const officerPhotoUploading = reactive<Record<string, boolean>>({});
+const officerPhotoErrors = reactive<Record<string, string>>({});
+
+const officerPhotoKey = (settingId: number, idx: number): string => `${settingId}-${idx}`;
+
+const setOfficerPhotoInputRef = (key: string, el: unknown) => {
+    officerPhotoInputRefs[key] = el instanceof HTMLInputElement ? el : null;
+};
+
+const triggerOfficerPhotoPick = (settingId: number, idx: number) => {
+    const key = officerPhotoKey(settingId, idx);
+    officerPhotoErrors[key] = '';
+    officerPhotoInputRefs[key]?.click();
+};
+
+const onOfficerPhotoChange = (setting: AppSettingItem, idx: number, event: Event) => {
+    const target = event.target as HTMLInputElement;
+    const file = target.files?.[0] ?? null;
+    const key = officerPhotoKey(setting.id, idx);
+
+    if (!file) return;
+
+    officerPhotoErrors[key] = '';
+    officerPhotoUploading[key] = true;
+
+    router.post(
+        `/admin/pengaturan/${setting.id}/pengurus/${idx}/foto`,
+        { photo: file },
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            onError: (errors) => {
+                officerPhotoErrors[key] = String(
+                    errors.photo ?? Object.values(errors)[0] ?? 'Gagal mengunggah foto pengurus.',
+                );
+            },
+            onFinish: () => {
+                officerPhotoUploading[key] = false;
+                target.value = '';
+            },
+        },
+    );
+};
+
+const deleteOfficerPhoto = (setting: AppSettingItem, idx: number) => {
+    if (!window.confirm('Hapus foto pengurus ini?')) return;
+
+    const key = officerPhotoKey(setting.id, idx);
+    officerPhotoErrors[key] = '';
+    officerPhotoUploading[key] = true;
+
+    router.delete(`/admin/pengaturan/${setting.id}/pengurus/${idx}/foto`, {
+        preserveScroll: true,
+        onError: (errors) => {
+            officerPhotoErrors[key] = String(
+                errors.photo ?? Object.values(errors)[0] ?? 'Gagal menghapus foto pengurus.',
+            );
+        },
+        onFinish: () => {
+            officerPhotoUploading[key] = false;
+        },
+    });
 };
 
 const saveSetting = (setting: AppSettingItem) => {
@@ -168,12 +257,13 @@ const saveSetting = (setting: AppSettingItem) => {
             allow_operator: Boolean(payloadValue.allow_operator ?? false),
             allow_pengawas: Boolean(payloadValue.allow_pengawas ?? false),
         };
-    } else if (setting.key === 'about_page') {
+    } else if (isAboutKey(setting.key)) {
         const cleanedOfficers = Array.isArray(payloadValue.officers)
             ? payloadValue.officers
                   .map((o: any) => ({
                       role: String(o?.role ?? '').trim(),
                       name: String(o?.name ?? '').trim(),
+                      photo_path: o?.photo_path ? String(o.photo_path).trim() : null,
                   }))
                   .filter((o: { role: string; name: string }) => o.role !== '' || o.name !== '')
             : [];
@@ -345,7 +435,7 @@ onBeforeUnmount(() => {
                     :class="
                         setting.key === 'payment_qris' ||
                         setting.key === 'qurban_payment_qris' ||
-                        setting.key === 'about_page'
+                        isAboutKey(setting.key)
                             ? 'lg:col-span-2'
                             : ''
                     "
@@ -358,7 +448,7 @@ onBeforeUnmount(() => {
                                         v-if="setting.key === 'payment_qris' || setting.key === 'qurban_payment_qris'"
                                         class="h-4 w-4 text-[#065F46]"
                                     />
-                                    <Info v-else-if="setting.key === 'about_page'" class="h-4 w-4 text-[#065F46]" />
+                                    <Info v-else-if="isAboutKey(setting.key)" class="h-4 w-4 text-[#065F46]" />
                                     <Shield v-else-if="setting.key === 'qurban_access'" class="h-4 w-4 text-[#065F46]" />
                                     <Archive v-else-if="setting.key === 'archive_access'" class="h-4 w-4 text-[#065F46]" />
                                     <Settings v-else class="h-4 w-4 text-[#065F46]" />
@@ -395,10 +485,15 @@ onBeforeUnmount(() => {
                             </div>
                         </div>
 
-                        <!-- about_page -->
-                        <div v-else-if="setting.key === 'about_page'" class="space-y-4">
+                        <!-- about_page & mosque_about_page -->
+                        <div v-else-if="isAboutKey(setting.key)" class="space-y-4">
                             <div class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs text-[#065F46]">
-                                Nama organisasi, nama masjid, alamat, nomor WhatsApp panitia, dan logo otomatis diambil dari kartu <strong>Profil Organisasi &amp; Logo</strong> di atas.
+                                <template v-if="setting.key === 'mosque_about_page'">
+                                    Ditampilkan pada tab <strong>Masjid</strong> di halaman publik <strong>/tentang</strong>. Nama masjid, alamat, nomor WhatsApp, dan logo otomatis diambil dari kartu <strong>Profil Organisasi &amp; Logo</strong> di atas.
+                                </template>
+                                <template v-else>
+                                    Ditampilkan pada tab <strong>Remas</strong> di halaman publik <strong>/tentang</strong>. Nama organisasi, alamat, nomor WhatsApp, dan logo otomatis diambil dari kartu <strong>Profil Organisasi &amp; Logo</strong> di atas.
+                                </template>
                             </div>
 
                             <div class="grid gap-4 md:grid-cols-2">
@@ -409,7 +504,11 @@ onBeforeUnmount(() => {
                                             v-model="drafts[setting.id].headline"
                                             type="text"
                                             maxlength="160"
-                                            placeholder="Contoh: Bersama Memakmurkan Masjid & Umat"
+                                            :placeholder="
+                                                setting.key === 'mosque_about_page'
+                                                    ? 'Contoh: Pusat Ibadah, Ilmu & Kebersamaan Warga'
+                                                    : 'Contoh: Bersama Memakmurkan Masjid & Umat'
+                                            "
                                             class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
                                         />
                                     </div>
@@ -418,7 +517,11 @@ onBeforeUnmount(() => {
                                         <textarea
                                             v-model="drafts[setting.id].history"
                                             rows="5"
-                                            placeholder="Ceritakan profil singkat, sejarah berdiri, dan peran Remas / Masjid..."
+                                            :placeholder="
+                                                setting.key === 'mosque_about_page'
+                                                    ? 'Ceritakan profil singkat dan sejarah berdirinya masjid...'
+                                                    : 'Ceritakan profil singkat, sejarah berdiri, dan peran Remas...'
+                                            "
                                             class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
                                         />
                                     </div>
@@ -427,7 +530,11 @@ onBeforeUnmount(() => {
                                         <textarea
                                             v-model="drafts[setting.id].vision"
                                             rows="3"
-                                            placeholder="Visi utama Remas / Masjid..."
+                                            :placeholder="
+                                                setting.key === 'mosque_about_page'
+                                                    ? 'Visi utama Takmir / Masjid...'
+                                                    : 'Visi utama Remas...'
+                                            "
                                             class="w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3 text-sm"
                                         />
                                     </div>
@@ -475,12 +582,20 @@ onBeforeUnmount(() => {
                                 </div>
                             </div>
 
-                            <!-- Struktur Pengurus Inti -->
-                            <div class="space-y-2.5 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
+                            <!-- Struktur Pengurus + Upload Foto -->
+                            <div class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
                                 <div class="flex flex-wrap items-center justify-between gap-2">
                                     <div>
-                                        <p class="text-sm font-bold text-[#1C1917]">Susunan Pengurus Inti (opsional)</p>
-                                        <p class="text-[11px] text-[#57534E]">Maksimal 20 baris. Ditampilkan di halaman /tentang.</p>
+                                        <p class="text-sm font-bold text-[#1C1917]">
+                                            {{
+                                                setting.key === 'mosque_about_page'
+                                                    ? 'Susunan Pengurus Takmir Masjid (opsional)'
+                                                    : 'Susunan Pengurus Inti Remas (opsional)'
+                                            }}
+                                        </p>
+                                        <p class="text-[11px] text-[#57534E]">
+                                            Maksimal 20 baris. Format foto: PNG, JPG, WebP (maks 2 MB). Simpan baris baru terlebih dahulu sebelum mengunggah foto.
+                                        </p>
                                     </div>
                                     <button
                                         type="button"
@@ -502,30 +617,102 @@ onBeforeUnmount(() => {
                                 <div
                                     v-for="(officer, idx) in drafts[setting.id].officers"
                                     :key="idx"
-                                    class="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]"
+                                    class="space-y-2 rounded-xl border border-[#E7E5E4] bg-white p-3"
                                 >
-                                    <input
-                                        v-model="officer.role"
-                                        type="text"
-                                        maxlength="80"
-                                        placeholder="Jabatan (mis. Ketua Remas)"
-                                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
-                                    />
-                                    <input
-                                        v-model="officer.name"
-                                        type="text"
-                                        maxlength="120"
-                                        placeholder="Nama lengkap"
-                                        class="min-h-10 rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm"
-                                    />
-                                    <button
-                                        type="button"
-                                        class="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 text-[#B91C1C]"
-                                        aria-label="Hapus baris pengurus"
-                                        @click="removeOfficer(setting.id, Number(idx))"
+                                    <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+                                        <!-- Thumbnail Foto -->
+                                        <div class="flex shrink-0 items-center gap-2.5">
+                                            <div class="h-12 w-12 overflow-hidden rounded-full border border-[#E7E5E4] bg-[#F5F5F4] flex items-center justify-center">
+                                                <img
+                                                    v-if="officer.photo_url"
+                                                    :src="officer.photo_url"
+                                                    :alt="officer.name || 'Foto pengurus'"
+                                                    class="h-full w-full object-cover"
+                                                />
+                                                <UserRound v-else class="h-6 w-6 text-[#A8A29E]" />
+                                            </div>
+
+                                            <input
+                                                :ref="(el) => setOfficerPhotoInputRef(officerPhotoKey(setting.id, Number(idx)), el)"
+                                                type="file"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                class="hidden"
+                                                @change="onOfficerPhotoChange(setting, Number(idx), $event)"
+                                            />
+
+                                            <div class="flex flex-col gap-1">
+                                                <button
+                                                    v-if="officer.persisted"
+                                                    type="button"
+                                                    :disabled="officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))]"
+                                                    class="inline-flex min-h-7 items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-[11px] font-semibold text-[#1C1917] disabled:opacity-50"
+                                                    @click="triggerOfficerPhotoPick(setting.id, Number(idx))"
+                                                >
+                                                    <ImagePlus class="h-3 w-3" />
+                                                    {{
+                                                        officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))]
+                                                            ? 'Proses...'
+                                                            : officer.photo_url
+                                                              ? 'Ganti Foto'
+                                                              : 'Upload Foto'
+                                                    }}
+                                                </button>
+                                                <span
+                                                    v-else
+                                                    class="text-[10px] font-medium text-[#B45309]"
+                                                >
+                                                    Simpan dulu
+                                                </span>
+
+                                                <button
+                                                    v-if="officer.persisted && officer.photo_url"
+                                                    type="button"
+                                                    :disabled="officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))]"
+                                                    class="inline-flex min-h-6 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
+                                                    @click="deleteOfficerPhoto(setting, Number(idx))"
+                                                >
+                                                    <Trash2 class="h-2.5 w-2.5" /> Hapus Foto
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- Jabatan & Nama -->
+                                        <div class="grid flex-1 gap-2 sm:grid-cols-[1fr_1.3fr_auto]">
+                                            <input
+                                                v-model="officer.role"
+                                                type="text"
+                                                maxlength="80"
+                                                :placeholder="
+                                                    setting.key === 'mosque_about_page'
+                                                        ? 'Jabatan (mis. Ketua Takmir)'
+                                                        : 'Jabatan (mis. Ketua Remas)'
+                                                "
+                                                class="min-h-10 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                            />
+                                            <input
+                                                v-model="officer.name"
+                                                type="text"
+                                                maxlength="120"
+                                                placeholder="Nama lengkap"
+                                                class="min-h-10 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm"
+                                            />
+                                            <button
+                                                type="button"
+                                                class="inline-flex min-h-10 items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 text-[#B91C1C]"
+                                                aria-label="Hapus baris pengurus"
+                                                @click="removeOfficer(setting.id, Number(idx))"
+                                            >
+                                                <Trash2 class="h-4 w-4" />
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <p
+                                        v-if="officerPhotoErrors[officerPhotoKey(setting.id, Number(idx))]"
+                                        class="text-xs font-medium text-[#B91C1C]"
                                     >
-                                        <Trash2 class="h-4 w-4" />
-                                    </button>
+                                        {{ officerPhotoErrors[officerPhotoKey(setting.id, Number(idx))] }}
+                                    </p>
                                 </div>
                             </div>
                         </div>
@@ -653,7 +840,6 @@ onBeforeUnmount(() => {
 
                         <!-- payment_qris -->
                         <div v-else-if="setting.key === 'payment_qris'" class="grid gap-5 md:grid-cols-2">
-                            <!-- Upload Foto QRIS Statis -->
                             <div class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Foto QRIS Statis (Zakat)</p>
@@ -733,7 +919,6 @@ onBeforeUnmount(() => {
                                 </p>
                             </div>
 
-                            <!-- Label & Info Rekening Cadangan -->
                             <div class="space-y-3">
                                 <div>
                                     <label class="mb-1 block text-xs font-semibold text-[#57534E]">Label / Nama Merchant QRIS (opsional)</label>
@@ -761,7 +946,6 @@ onBeforeUnmount(() => {
 
                         <!-- qurban_payment_qris -->
                         <div v-else-if="setting.key === 'qurban_payment_qris'" class="grid gap-5 md:grid-cols-2">
-                            <!-- Upload Foto QRIS Khusus Qurban -->
                             <div class="space-y-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-4">
                                 <div>
                                     <p class="text-sm font-bold text-[#1C1917]">Foto QRIS Khusus Qurban</p>
@@ -841,7 +1025,6 @@ onBeforeUnmount(() => {
                                 </p>
                             </div>
 
-                            <!-- Pengaturan Rekening, Minimal DP, & Bayar di Tempat -->
                             <div class="space-y-3">
                                 <div>
                                     <label class="mb-1 block text-xs font-semibold text-[#57534E]">Label / Nama Merchant QRIS Qurban (opsional)</label>

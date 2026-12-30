@@ -185,6 +185,12 @@ Route::middleware(['auth', 'active'])->group(function () {
                 ->name('settings.logo.delete');
             Route::post('/pengaturan/{appSetting}/qris', [AppSettingController::class, 'uploadQris'])->name('settings.qris.upload');
             Route::delete('/pengaturan/{appSetting}/qris', [AppSettingController::class, 'deleteQris'])->name('settings.qris.delete');
+            Route::post('/pengaturan/{appSetting}/pengurus/{index}/foto', [AppSettingController::class, 'uploadOfficerPhoto'])
+                ->whereNumber('index')
+                ->name('settings.officer-photo.upload');
+            Route::delete('/pengaturan/{appSetting}/pengurus/{index}/foto', [AppSettingController::class, 'deleteOfficerPhoto'])
+                ->whereNumber('index')
+                ->name('settings.officer-photo.delete');
 
             Route::get('/pengguna', [StaffUserController::class, 'index'])->name('users.index');
             Route::post('/pengguna', [StaffUserController::class, 'store'])->name('users.store');

@@ -621,6 +621,12 @@ class PublicPortalController extends Controller
             return is_array($value) ? $value : [];
         });
 
+        $mosqueAbout = Cache::rememberForever(AppSettingController::MOSQUE_ABOUT_CACHE_KEY, function (): array {
+            $value = AppSetting::query()->where('key', 'mosque_about_page')->value('value');
+
+            return is_array($value) ? $value : [];
+        });
+
         $orgProfile = AppSetting::query()->where('key', 'org_profile')->value('value') ?? [];
 
         return Inertia::render('Public/About', [
@@ -629,10 +635,20 @@ class PublicPortalController extends Controller
                 'history' => $about['history'] ?? null,
                 'vision' => $about['vision'] ?? null,
                 'mission' => $about['mission'] ?? null,
-                'officers' => is_array($about['officers'] ?? null) ? array_values($about['officers']) : [],
+                'officers' => AppSettingController::formatOfficersWithUrls($about['officers'] ?? []),
                 'maps_url' => $about['maps_url'] ?? null,
                 'social_instagram' => $about['social_instagram'] ?? null,
                 'email' => $about['email'] ?? null,
+            ],
+            'mosqueAbout' => [
+                'headline' => $mosqueAbout['headline'] ?? null,
+                'history' => $mosqueAbout['history'] ?? null,
+                'vision' => $mosqueAbout['vision'] ?? null,
+                'mission' => $mosqueAbout['mission'] ?? null,
+                'officers' => AppSettingController::formatOfficersWithUrls($mosqueAbout['officers'] ?? []),
+                'maps_url' => $mosqueAbout['maps_url'] ?? null,
+                'social_instagram' => $mosqueAbout['social_instagram'] ?? null,
+                'email' => $mosqueAbout['email'] ?? null,
             ],
             'orgProfile' => [
                 'organization_name' => $orgProfile['organization_name'] ?? 'Remas Ar-Ridlo',
