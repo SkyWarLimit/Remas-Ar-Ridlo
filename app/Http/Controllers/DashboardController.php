@@ -59,7 +59,7 @@ class DashboardController extends Controller
                 'verified_takjil_count' => $verifiedTakjilCount,
             ],
             'recentZakat' => $summary['recent'] ?? [],
-            'userRole' => $request->user()->role->value,
+            'userRole' => $request->user()->role?->value ?? 'operator',
         ]);
     }
 }
