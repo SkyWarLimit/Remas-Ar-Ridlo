@@ -60,6 +60,7 @@ class PublicPortalController extends Controller
                 'zakat_rice_enabled' => true,
                 'takjil_enabled' => true,
             ],
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
             'period' => $activePeriod ? [
                 'id' => $activePeriod->id,
                 'name' => $activePeriod->name,
@@ -129,13 +130,8 @@ class PublicPortalController extends Controller
     public function qurbanInfo(Request $request): Response
     {
         $activePeriod = $this->activePeriod();
-        $period = ($activePeriod && $activePeriod->type === PeriodType::IdulAdha)
-            ? $activePeriod
-            : Period::query()
-                ->where('type', PeriodType::IdulAdha->value)
-                ->orderByDesc('is_active')
-                ->orderByDesc('id')
-                ->first();
+        $isIdulAdhaActive = $activePeriod?->type === PeriodType::IdulAdha;
+        $period = $isIdulAdhaActive ? $activePeriod : null;
 
         $boardSetting = AppSetting::query()->where('key', 'public_board')->value('value');
         $boardEnabled = (bool) data_get($boardSetting, 'enabled', true);
@@ -184,6 +180,9 @@ class PublicPortalController extends Controller
                 'start_date' => $period->start_date?->toDateString(),
                 'end_date' => $period->end_date?->toDateString(),
             ] : null,
+            'periodActive' => $isIdulAdhaActive,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
             'boardEnabled' => $boardEnabled,
             'showList' => $showList,
             'summary' => $summary,
@@ -199,18 +198,22 @@ class PublicPortalController extends Controller
     public function createZakat(): Response
     {
         $activePeriod = $this->activePeriod();
+        $isRamadanActive = $activePeriod?->type === PeriodType::Ramadan;
         $settings = $this->loadPublicSettings();
         $qris = $settings['payment_qris'] ?? [];
         $qrisPath = $qris['qris_image_path'] ?? null;
 
         return Inertia::render('Public/ZakatForm', [
-            'period' => $activePeriod ? [
+            'period' => $isRamadanActive ? [
                 'id' => $activePeriod->id,
                 'name' => $activePeriod->name,
                 'settings' => $activePeriod->settings,
             ] : null,
-            'enabled' => (bool) data_get($settings, 'self_service.zakat_enabled', true),
-            'riceEnabled' => (bool) data_get($settings, 'self_service.zakat_rice_enabled', true),
+            'periodActive' => $isRamadanActive,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
+            'enabled' => $isRamadanActive && (bool) data_get($settings, 'self_service.zakat_enabled', true),
+            'riceEnabled' => $isRamadanActive && (bool) data_get($settings, 'self_service.zakat_rice_enabled', true),
             'paymentQris' => [
                 'qris_image_url' => (is_string($qrisPath) && $qrisPath !== '' && Storage::disk('public')->exists($qrisPath))
                     ? Storage::disk('public')->url($qrisPath)
@@ -232,6 +235,13 @@ class PublicPortalController extends Controller
 
     public function storeZakat(StoreZakatTransactionRequest $request): RedirectResponse
     {
+        $activePeriod = $this->activePeriod();
+        if (! $activePeriod || $activePeriod->type !== PeriodType::Ramadan) {
+            return back()
+                ->withErrors(['form' => 'Layanan pengajuan zakat sedang tidak aktif karena saat ini di luar periode Ramadan.'])
+                ->withInput();
+        }
+
         $validated = $request->validated();
 
         try {
@@ -259,22 +269,33 @@ class PublicPortalController extends Controller
     public function takjilCalendar(): Response
     {
         $activePeriod = $this->activePeriod();
+        $isRamadanActive = $activePeriod?->type === PeriodType::Ramadan;
         $settings = $this->loadPublicSettings();
 
         return Inertia::render('Public/TakjilCalendar', [
-            'period' => $activePeriod ? [
+            'period' => $isRamadanActive ? [
                 'id' => $activePeriod->id,
                 'name' => $activePeriod->name,
                 'start_date' => $activePeriod->start_date?->toDateString(),
             ] : null,
-            'calendar' => $activePeriod ? $this->takjilService->getPublicCalendar($activePeriod) : null,
-            'enabled' => (bool) data_get($settings, 'self_service.takjil_enabled', true),
+            'periodActive' => $isRamadanActive,
+            'periodMode' => $activePeriod?->type?->value ?? 'off_season',
+            'activePeriodName' => $activePeriod?->name,
+            'calendar' => $isRamadanActive ? $this->takjilService->getPublicCalendar($activePeriod) : null,
+            'enabled' => $isRamadanActive && (bool) data_get($settings, 'self_service.takjil_enabled', true),
             'orgProfile' => $settings['org_profile'] ?? [],
         ]);
     }
 
     public function storeTakjil(StoreTakjilDonationRequest $request): RedirectResponse
     {
+        $activePeriod = $this->activePeriod();
+        if (! $activePeriod || $activePeriod->type !== PeriodType::Ramadan) {
+            return back()
+                ->withErrors(['form' => 'Layanan pendaftaran takjil sedang tidak aktif karena saat ini di luar periode Ramadan.'])
+                ->withInput();
+        }
+
         try {
             $donation = $this->takjilService->submitSelfService($request->validated());
         } catch (DomainException|InvalidArgumentException $e) {

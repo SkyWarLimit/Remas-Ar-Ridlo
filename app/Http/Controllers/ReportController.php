@@ -27,18 +27,29 @@ class ReportController extends Controller
         Gate::authorize('viewAny', ZakatTransaction::class);
 
         $activePeriod = Period::query()->where('is_active', true)->orderByDesc('id')->first();
-        $selectedPeriodId = $request->integer('period_id') ?: $activePeriod?->id;
-        $selectedPeriod = $selectedPeriodId ? Period::query()->find($selectedPeriodId) : null;
-        $status = $request->string('status')->trim()->toString() ?: 'verified';
+        $canAccessArchive = AppSettingController::canUserAccessArchive($request->user());
+        [$selectedPeriodId, $selectedPeriod] = $this->resolveAuthorizedPeriod($request, $activePeriod, $canAccessArchive);
 
+        $status = $request->string('status')->trim()->toString() ?: 'verified';
         $allowedStatuses = ['all', 'verified', 'pending', 'rejected'];
         if (! in_array($status, $allowedStatuses, true)) {
             $status = 'verified';
         }
 
-        $rows = ZakatTransaction::query()
-            ->with(['items', 'verifier:id,name'])
-            ->when($selectedPeriodId, fn ($q) => $q->where('period_id', $selectedPeriodId))
+        $periods = $canAccessArchive
+            ? Period::query()->orderByDesc('id')->get(['id', 'name', 'type', 'is_active'])
+            : ($activePeriod ? collect([$activePeriod->only(['id', 'name', 'type', 'is_active'])]) : collect());
+
+        $txQuery = ZakatTransaction::query()
+            ->with(['items', 'verifier:id,name']);
+
+        if ($selectedPeriodId) {
+            $txQuery->where('period_id', $selectedPeriodId);
+        } else {
+            $txQuery->whereRaw('1 = 0');
+        }
+
+        $rows = $txQuery
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderBy('verified_at')
             ->orderBy('id')
@@ -62,7 +73,7 @@ class ReportController extends Controller
         ] : null;
 
         return Inertia::render('Reports/Index', [
-            'periods' => Period::query()->orderByDesc('id')->get(['id', 'name', 'is_active']),
+            'periods' => $periods->values()->all(),
             'selectedPeriod' => $selectedPeriod,
             'officialSummary' => $selectedPeriod ? $this->zakatService->getPublicBoardSummary($selectedPeriod, 0) : null,
             'takjilSummary' => $takjilSummary,
@@ -72,6 +83,8 @@ class ReportController extends Controller
                 'status' => $status,
             ],
             'isReadOnly' => $request->user()->isPengawas(),
+            'canAccessArchive' => $canAccessArchive,
+            'isArchivePeriod' => $selectedPeriod !== null && ! $selectedPeriod->is_active,
         ]);
     }
 
@@ -80,9 +93,10 @@ class ReportController extends Controller
         Gate::authorize('viewAny', ZakatTransaction::class);
 
         $activePeriod = Period::query()->where('is_active', true)->orderByDesc('id')->first();
-        $selectedPeriodId = $request->integer('period_id') ?: $activePeriod?->id;
-        $status = $request->string('status')->trim()->toString() ?: 'verified';
+        $canAccessArchive = AppSettingController::canUserAccessArchive($request->user());
+        [$selectedPeriodId] = $this->resolveAuthorizedPeriod($request, $activePeriod, $canAccessArchive);
 
+        $status = $request->string('status')->trim()->toString() ?: 'verified';
         if (! in_array($status, ['all', 'verified', 'pending', 'rejected'], true)) {
             $status = 'verified';
         }
@@ -121,39 +135,41 @@ class ReportController extends Controller
                 'Total Uang (Rp)',
             ]);
 
-            ZakatTransaction::query()
-                ->with(['items', 'verifier:id,name'])
-                ->when($selectedPeriodId, fn ($q) => $q->where('period_id', $selectedPeriodId))
-                ->when($status !== 'all', fn ($q) => $q->where('status', $status))
-                ->orderBy('verified_at')
-                ->orderBy('id')
-                ->chunk(200, function ($transactions) use ($handle): void {
-                    foreach ($transactions as $tx) {
-                        $row = $this->mapLedgerRow($tx);
-                        fputcsv($handle, [
-                            $this->safeCsvCell($row['ledger_ref'] ?? ''),
-                            $this->safeCsvCell($row['receipt_code'] ?? ''),
-                            $this->safeCsvCell($row['verified_at'] ?? ''),
-                            $this->safeCsvCell($row['muzakki_name']),
-                            $this->safeCsvCell($row['rt_rw'] ?? ''),
-                            $this->safeCsvCell($row['status_label']),
-                            $row['fitrah_jiwa'],
-                            $row['fitrah_rice_kg'],
-                            $row['fitrah_cash'],
-                            $row['mal_rice_kg'],
-                            $row['mal_cash'],
-                            $row['fidyah_hari'],
-                            $row['fidyah_rice_kg'],
-                            $row['fidyah_cash'],
-                            $row['infaq_rice_kg'],
-                            $row['infaq_cash'],
-                            $row['sedekah_rice_kg'],
-                            $row['sedekah_cash'],
-                            $row['total_rice_kg'],
-                            $row['total_cash_amount'],
-                        ]);
-                    }
-                });
+            if ($selectedPeriodId) {
+                ZakatTransaction::query()
+                    ->with(['items', 'verifier:id,name'])
+                    ->where('period_id', $selectedPeriodId)
+                    ->when($status !== 'all', fn ($q) => $q->where('status', $status))
+                    ->orderBy('verified_at')
+                    ->orderBy('id')
+                    ->chunk(200, function ($transactions) use ($handle): void {
+                        foreach ($transactions as $tx) {
+                            $row = $this->mapLedgerRow($tx);
+                            fputcsv($handle, [
+                                $this->safeCsvCell($row['ledger_ref'] ?? ''),
+                                $this->safeCsvCell($row['receipt_code'] ?? ''),
+                                $this->safeCsvCell($row['verified_at'] ?? ''),
+                                $this->safeCsvCell($row['muzakki_name']),
+                                $this->safeCsvCell($row['rt_rw'] ?? ''),
+                                $this->safeCsvCell($row['status_label']),
+                                $row['fitrah_jiwa'],
+                                $row['fitrah_rice_kg'],
+                                $row['fitrah_cash'],
+                                $row['mal_rice_kg'],
+                                $row['mal_cash'],
+                                $row['fidyah_hari'],
+                                $row['fidyah_rice_kg'],
+                                $row['fidyah_cash'],
+                                $row['infaq_rice_kg'],
+                                $row['infaq_cash'],
+                                $row['sedekah_rice_kg'],
+                                $row['sedekah_cash'],
+                                $row['total_rice_kg'],
+                                $row['total_cash_amount'],
+                            ]);
+                        }
+                    });
+            }
 
             fclose($handle);
         }, $filename, [
@@ -166,19 +182,21 @@ class ReportController extends Controller
         Gate::authorize('viewAny', ZakatTransaction::class);
 
         $activePeriod = Period::query()->where('is_active', true)->orderByDesc('id')->first();
-        $selectedPeriodId = $request->integer('period_id') ?: $activePeriod?->id;
-        $selectedPeriod = $selectedPeriodId ? Period::query()->find($selectedPeriodId) : null;
+        $canAccessArchive = AppSettingController::canUserAccessArchive($request->user());
+        [$selectedPeriodId, $selectedPeriod] = $this->resolveAuthorizedPeriod($request, $activePeriod, $canAccessArchive);
 
-        $rows = ZakatTransaction::query()
-            ->with(['items', 'verifier:id,name'])
-            ->when($selectedPeriodId, fn ($q) => $q->where('period_id', $selectedPeriodId))
-            ->where('status', VerificationStatus::Verified)
-            ->orderBy('verified_at')
-            ->orderBy('id')
-            ->get()
-            ->map(fn (ZakatTransaction $tx): array => $this->mapLedgerRow($tx))
-            ->values()
-            ->all();
+        $rows = $selectedPeriodId
+            ? ZakatTransaction::query()
+                ->with(['items', 'verifier:id,name'])
+                ->where('period_id', $selectedPeriodId)
+                ->where('status', VerificationStatus::Verified)
+                ->orderBy('verified_at')
+                ->orderBy('id')
+                ->get()
+                ->map(fn (ZakatTransaction $tx): array => $this->mapLedgerRow($tx))
+                ->values()
+                ->all()
+            : [];
 
         return Inertia::render('Reports/PrintLedger', [
             'orgProfile' => AppSetting::query()->where('key', 'org_profile')->value('value') ?? [],
@@ -187,6 +205,37 @@ class ReportController extends Controller
             'rows' => $rows,
             'printedAt' => now()->toIso8601String(),
         ]);
+    }
+
+    private function resolveAuthorizedPeriod(Request $request, ?Period $activePeriod, bool $canAccessArchive): array
+    {
+        $requestedPeriodId = $request->integer('period_id');
+
+        if ($requestedPeriodId > 0) {
+            if (! $canAccessArchive && (! $activePeriod || $requestedPeriodId !== $activePeriod->id)) {
+                abort(403, 'Akses arsip periode sebelumnya dikunci oleh System Admin.');
+            }
+
+            $selected = Period::query()->find($requestedPeriodId);
+
+            if (! $selected && ! $canAccessArchive) {
+                return [$activePeriod?->id, $activePeriod];
+            }
+
+            return [$selected?->id, $selected];
+        }
+
+        if ($activePeriod) {
+            return [$activePeriod->id, $activePeriod];
+        }
+
+        if ($canAccessArchive) {
+            $latest = Period::query()->orderByDesc('id')->first();
+
+            return [$latest?->id, $latest];
+        }
+
+        return [null, null];
     }
 
     private function mapLedgerRow(ZakatTransaction $tx): array

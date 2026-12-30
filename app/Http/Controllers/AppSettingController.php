@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\AppSetting;
 use App\Models\Period;
+use App\Models\User;
 use App\Services\ActivityLogService;
 use App\Services\QurbanService;
 use App\Services\TakjilService;
@@ -23,12 +24,44 @@ class AppSettingController extends Controller
 {
     public const ABOUT_CACHE_KEY = 'public.about_page';
 
+    public const ARCHIVE_ACCESS_CACHE_KEY = 'settings.archive_access';
+
     public function __construct(
         private readonly ActivityLogService $activityLog,
         private readonly ZakatService $zakatService,
         private readonly TakjilService $takjilService,
         private readonly QurbanService $qurbanService
     ) {}
+
+    public static function canUserAccessArchive(?User $user): bool
+    {
+        if (! $user || ! $user->is_active) {
+            return false;
+        }
+
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        $access = Cache::rememberForever(self::ARCHIVE_ACCESS_CACHE_KEY, function (): array {
+            $value = AppSetting::query()->where('key', 'archive_access')->value('value');
+
+            return [
+                'allow_operator' => (bool) data_get($value, 'allow_operator', false),
+                'allow_pengawas' => (bool) data_get($value, 'allow_pengawas', false),
+            ];
+        });
+
+        if ($user->isOperator()) {
+            return (bool) ($access['allow_operator'] ?? false);
+        }
+
+        if ($user->isPengawas()) {
+            return (bool) ($access['allow_pengawas'] ?? false);
+        }
+
+        return false;
+    }
 
     public function index(): Response
     {
@@ -71,6 +104,17 @@ class AppSettingController extends Controller
                     'allow_pengawas' => false,
                 ],
                 'description' => 'Hak akses modul Qurban untuk role Operator dan Pengawas (bawaannya khusus System Admin).',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
+            ['key' => 'archive_access'],
+            [
+                'value' => [
+                    'allow_operator' => false,
+                    'allow_pengawas' => false,
+                ],
+                'description' => 'Hak akses arsip periode non-aktif di menu Laporan untuk role Operator dan Pengawas (bawaannya khusus System Admin).',
             ]
         );
 
@@ -138,7 +182,7 @@ class AppSettingController extends Controller
                 'value.social_instagram' => ['nullable', 'string', 'max:120'],
                 'value.email' => ['nullable', 'email', 'max:120'],
             ],
-            'qurban_access' => [
+            'qurban_access', 'archive_access' => [
                 'value' => ['required', 'array'],
                 'value.allow_operator' => ['required', 'boolean'],
                 'value.allow_pengawas' => ['required', 'boolean'],
@@ -175,7 +219,7 @@ class AppSettingController extends Controller
                 : (bool) ($current['zakat_rice_enabled'] ?? true);
         } elseif ($appSetting->key === 'payment_qris') {
             $newValue['qris_image_path'] = $current['qris_image_path'] ?? null;
-        } elseif ($appSetting->key === 'qurban_access') {
+        } elseif (in_array($appSetting->key, ['qurban_access', 'archive_access'], true)) {
             $newValue = [
                 'allow_operator' => (bool) ($newValue['allow_operator'] ?? false),
                 'allow_pengawas' => (bool) ($newValue['allow_pengawas'] ?? false),
@@ -231,6 +275,10 @@ class AppSettingController extends Controller
 
         if ($appSetting->key === 'qurban_access') {
             $this->qurbanService->forgetAccessCache();
+        }
+
+        if ($appSetting->key === 'archive_access') {
+            Cache::forget(self::ARCHIVE_ACCESS_CACHE_KEY);
         }
 
         if ($appSetting->key === 'public_board') {

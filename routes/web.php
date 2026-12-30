@@ -135,7 +135,7 @@ Route::middleware(['auth', 'active'])->group(function () {
             ->name('restore');
     });
 
-    // Laporan & Export Buku Besar (read-only termasuk Pengawas)
+    // Laporan & Export Buku Besar (read-only termasuk Pengawas; arsip diatur via archive_access)
     Route::prefix('laporan')->name('reports.')->group(function () {
         Route::get('/', [ReportController::class, 'index'])->name('index');
         Route::get('/export-csv', [ReportController::class, 'exportCsv'])->name('export.csv');
@@ -150,6 +150,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/periode', [PeriodController::class, 'store'])->name('periods.store');
         Route::put('/periode/{period}', [PeriodController::class, 'update'])->name('periods.update');
         Route::post('/periode/{period}/activate', [PeriodController::class, 'activate'])->name('periods.activate');
+        Route::post('/periode/{period}/deactivate', [PeriodController::class, 'deactivate'])->name('periods.deactivate');
         Route::delete('/periode/{period}', [PeriodController::class, 'destroy'])->name('periods.destroy');
 
         Route::prefix('admin')->name('admin.')->group(function () {

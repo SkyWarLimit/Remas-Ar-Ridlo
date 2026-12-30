@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Enums\PeriodType;
 use App\Enums\VerificationStatus;
+use App\Http\Controllers\AppSettingController;
 use App\Models\AppSetting;
 use App\Models\Period;
 use App\Models\QurbanAnimal;
@@ -37,7 +39,9 @@ class HandleInertiaRequests extends Middleware
             'navCounts' => fn () => $this->pendingNavCounts($request),
             'branding' => fn () => AppSetting::branding(),
             'activePeriod' => fn () => $this->activePeriodSummary($request),
+            'periodMode' => fn () => $this->resolveActivePeriod($request)?->type?->value ?? 'off_season',
             'canAccessQurban' => fn () => $request->user()?->can('viewAny', QurbanAnimal::class) ?? false,
+            'canAccessArchive' => fn () => AppSettingController::canUserAccessArchive($request->user()),
         ];
     }
 
@@ -78,18 +82,18 @@ class HandleInertiaRequests extends Middleware
             return ['zakat_pending' => 0, 'takjil_pending' => 0];
         }
 
-        $activePeriodId = $this->resolveActivePeriod($request)?->id;
-        if (! $activePeriodId) {
+        $activePeriod = $this->resolveActivePeriod($request);
+        if (! $activePeriod || $activePeriod->type !== PeriodType::Ramadan) {
             return ['zakat_pending' => 0, 'takjil_pending' => 0];
         }
 
         return [
             'zakat_pending' => ZakatTransaction::query()
-                ->where('period_id', $activePeriodId)
+                ->where('period_id', $activePeriod->id)
                 ->where('status', VerificationStatus::Pending)
                 ->count(),
             'takjil_pending' => TakjilDonation::query()
-                ->where('period_id', $activePeriodId)
+                ->where('period_id', $activePeriod->id)
                 ->where('status', VerificationStatus::Pending)
                 ->count(),
         ];
