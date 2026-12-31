@@ -28,6 +28,8 @@ class AppSettingController extends Controller
 
     public const ARCHIVE_ACCESS_CACHE_KEY = 'settings.archive_access';
 
+    public const HOME_HERO_CACHE_KEY = 'public.home_hero';
+
     public function __construct(
         private readonly ActivityLogService $activityLog,
         private readonly ZakatService $zakatService,
@@ -156,6 +158,23 @@ class AppSettingController extends Controller
         );
 
         AppSetting::query()->firstOrCreate(
+            ['key' => 'home_hero'],
+            [
+                'value' => [
+                    'greeting_title' => null,
+                    'greeting_description' => null,
+                    'ramadan_title' => null,
+                    'ramadan_description' => null,
+                    'qurban_title' => null,
+                    'qurban_description' => null,
+                    'agenda_title' => null,
+                    'agenda_description' => null,
+                ],
+                'description' => 'Judul dan deskripsi slideshow sapaan & layanan pada banner utama Beranda (/). Kosongkan field jika ingin memakai teks bawaan.',
+            ]
+        );
+
+        AppSetting::query()->firstOrCreate(
             ['key' => 'qurban_access'],
             [
                 'value' => [
@@ -268,6 +287,17 @@ class AppSettingController extends Controller
                 'value.social_instagram' => ['nullable', 'string', 'max:120'],
                 'value.email' => ['nullable', 'email', 'max:120'],
             ],
+            'home_hero' => [
+                'value' => ['required', 'array'],
+                'value.greeting_title' => ['nullable', 'string', 'max:140'],
+                'value.greeting_description' => ['nullable', 'string', 'max:400'],
+                'value.ramadan_title' => ['nullable', 'string', 'max:140'],
+                'value.ramadan_description' => ['nullable', 'string', 'max:400'],
+                'value.qurban_title' => ['nullable', 'string', 'max:140'],
+                'value.qurban_description' => ['nullable', 'string', 'max:400'],
+                'value.agenda_title' => ['nullable', 'string', 'max:140'],
+                'value.agenda_description' => ['nullable', 'string', 'max:400'],
+            ],
             'qurban_access', 'archive_access' => [
                 'value' => ['required', 'array'],
                 'value.allow_operator' => ['required', 'boolean'],
@@ -284,10 +314,19 @@ class AppSettingController extends Controller
             'value.email.email' => 'Format email kontak tidak valid.',
             'value.officers.*.role.required_with' => 'Jabatan pengurus wajib diisi.',
             'value.officers.*.name.required_with' => 'Nama pengurus wajib diisi.',
+            'value.greeting_title.max' => 'Judul slide salam maksimal 140 karakter.',
+            'value.greeting_description.max' => 'Deskripsi slide salam maksimal 400 karakter.',
+            'value.ramadan_title.max' => 'Judul slide Ramadan maksimal 140 karakter.',
+            'value.ramadan_description.max' => 'Deskripsi slide Ramadan maksimal 400 karakter.',
+            'value.qurban_title.max' => 'Judul slide Idul Adha maksimal 140 karakter.',
+            'value.qurban_description.max' => 'Deskripsi slide Idul Adha maksimal 400 karakter.',
+            'value.agenda_title.max' => 'Judul slide kegiatan maksimal 140 karakter.',
+            'value.agenda_description.max' => 'Deskripsi slide kegiatan maksimal 400 karakter.',
         ]);
 
         $current = is_array($appSetting->value) ? $appSetting->value : [];
         $newValue = $validated['value'];
+        $removedPhotoPaths = [];
 
         if ($appSetting->key === 'org_profile') {
             $newValue['logo_path'] = $current['logo_path'] ?? null;
@@ -332,6 +371,19 @@ class AppSettingController extends Controller
                 'allow_operator' => (bool) ($newValue['allow_operator'] ?? false),
                 'allow_pengawas' => (bool) ($newValue['allow_pengawas'] ?? false),
             ];
+        } elseif ($appSetting->key === 'home_hero') {
+            $trimOrNull = fn (mixed $v): ?string => (is_string($v) && trim($v) !== '') ? trim($v) : null;
+
+            $newValue = [
+                'greeting_title' => $trimOrNull($newValue['greeting_title'] ?? null),
+                'greeting_description' => $trimOrNull($newValue['greeting_description'] ?? null),
+                'ramadan_title' => $trimOrNull($newValue['ramadan_title'] ?? null),
+                'ramadan_description' => $trimOrNull($newValue['ramadan_description'] ?? null),
+                'qurban_title' => $trimOrNull($newValue['qurban_title'] ?? null),
+                'qurban_description' => $trimOrNull($newValue['qurban_description'] ?? null),
+                'agenda_title' => $trimOrNull($newValue['agenda_title'] ?? null),
+                'agenda_description' => $trimOrNull($newValue['agenda_description'] ?? null),
+            ];
         } elseif (in_array($appSetting->key, ['about_page', 'mosque_about_page'], true)) {
             $trimOrNull = fn (mixed $v): ?string => (is_string($v) && trim($v) !== '') ? trim($v) : null;
 
@@ -364,13 +416,8 @@ class AppSettingController extends Controller
                 ->filter()
                 ->all();
 
-            // Bersihkan file foto pengurus yang barisnya sudah dihapus saat simpan
+            // Simpan daftar foto pengurus yang dihapus; eksekusi delete setelah transaksi DB berhasil
             $removedPhotoPaths = array_diff($existingPhotoPaths, $keptPhotoPaths);
-            foreach ($removedPhotoPaths as $removedPath) {
-                if (Storage::disk('public')->exists($removedPath)) {
-                    Storage::disk('public')->delete($removedPath);
-                }
-            }
 
             $newValue = [
                 'headline' => $trimOrNull($newValue['headline'] ?? null),
@@ -401,6 +448,13 @@ class AppSettingController extends Controller
             );
         });
 
+        // Hapus file foto pengurus lama hanya setelah transaksi DB sukses
+        foreach ($removedPhotoPaths as $removedPath) {
+            if (Storage::disk('public')->exists($removedPath)) {
+                Storage::disk('public')->delete($removedPath);
+            }
+        }
+
         if ($appSetting->key === 'org_profile') {
             AppSetting::forgetBrandingCache();
         }
@@ -411,6 +465,10 @@ class AppSettingController extends Controller
 
         if ($appSetting->key === 'mosque_about_page') {
             Cache::forget(self::MOSQUE_ABOUT_CACHE_KEY);
+        }
+
+        if ($appSetting->key === 'home_hero') {
+            Cache::forget(self::HOME_HERO_CACHE_KEY);
         }
 
         if ($appSetting->key === 'qurban_access') {

@@ -9,6 +9,7 @@ import {
     Save,
     Settings,
     Shield,
+    Sparkles,
     Trash2,
     Upload,
     UserRound,
@@ -37,6 +38,15 @@ interface AppSettingItem {
     updater: { id: number; name: string } | null;
 }
 
+interface HomeHeroSection {
+    label: string;
+    hint: string;
+    titleKey: string;
+    descKey: string;
+    titlePlaceholder: string;
+    descPlaceholder: string;
+}
+
 const props = defineProps<{
     settings: AppSettingItem[];
     qrisImageUrl?: string | null;
@@ -49,6 +59,7 @@ const orgProfileSettingId = computed(
 
 const keyTitles: Record<string, string> = {
     org_profile: 'Profil Organisasi & Masjid',
+    home_hero: 'Teks Banner Utama Beranda (/)',
     about_page: 'Konten Halaman Tentang Remas (/tentang)',
     mosque_about_page: 'Konten Halaman Tentang Masjid (/tentang)',
     letter_format: 'Format Penomoran Surat',
@@ -59,6 +70,45 @@ const keyTitles: Record<string, string> = {
     qurban_access: 'Akses Modul Qurban',
     archive_access: 'Akses Arsip Laporan Periode Lalu',
 };
+
+const homeHeroSections: HomeHeroSection[] = [
+    {
+        label: 'Slide 1 — Ucapan Salam & Sapaan Awal',
+        hint: 'Selalu tampil sebagai slide pembuka di semua mode periode.',
+        titleKey: 'greeting_title',
+        descKey: 'greeting_description',
+        titlePlaceholder: "Assalamu'alaikum Warahmatullahi Wabarakatuh",
+        descPlaceholder:
+            'Selamat datang di pusat layanan dan informasi digital Remas Ar-Ridlo. Pantau rekap amanah secara transparan, jadwal kajian rutin, hingga agenda kegiatan jamaah dalam satu tempat.',
+    },
+    {
+        label: 'Slide 2 — Periode Ramadan',
+        hint: 'Tampil otomatis saat periode Ramadan sedang aktif.',
+        titleKey: 'ramadan_title',
+        descKey: 'ramadan_description',
+        titlePlaceholder: 'Layanan Zakat & Donasi Takjil Ramadan',
+        descPlaceholder:
+            'Ajukan setoran zakat fitrah, mal, fidyah, maupun infaq dengan rincian terpisah beras & uang, atau pilih hari berbagi takjil untuk jamaah masjid.',
+    },
+    {
+        label: 'Slide 2 — Periode Idul Adha (Qurban)',
+        hint: 'Tampil otomatis saat periode Idul Adha sedang aktif.',
+        titleKey: 'qurban_title',
+        descKey: 'qurban_description',
+        titlePlaceholder: 'Layanan Qurban Transparan & Terpantau',
+        descPlaceholder:
+            'Lihat ketersediaan slot patungan sapi, daftar hewan qurban kambing/domba, serta pantau status penyembelihan hingga distribusi secara langsung.',
+    },
+    {
+        label: 'Slide 2 — Di Luar Periode Musiman',
+        hint: 'Tampil saat belum ada periode Ramadan maupun Idul Adha yang aktif.',
+        titleKey: 'agenda_title',
+        descKey: 'agenda_description',
+        titlePlaceholder: 'Agenda Kajian Rutin & Program Jamaah',
+        descPlaceholder:
+            'Ikuti jadwal pengajian rutin, daftar khotib Jumat, serta beragam kegiatan keagamaan dan sosial yang diselenggarakan bersama remaja masjid.',
+    },
+];
 
 const drafts = reactive<Record<number, any>>({});
 const rawJsonDrafts = reactive<Record<number, string>>({});
@@ -94,6 +144,15 @@ const hydrateDrafts = (items: AppSettingItem[]) => {
             cloned.qris_label = cloned.qris_label ?? '';
             cloned.bank_account_info = cloned.bank_account_info ?? '';
             cloned.allow_on_site_payment = Boolean(cloned.allow_on_site_payment ?? true);
+        } else if (s.key === 'home_hero') {
+            cloned.greeting_title = cloned.greeting_title ?? '';
+            cloned.greeting_description = cloned.greeting_description ?? '';
+            cloned.ramadan_title = cloned.ramadan_title ?? '';
+            cloned.ramadan_description = cloned.ramadan_description ?? '';
+            cloned.qurban_title = cloned.qurban_title ?? '';
+            cloned.qurban_description = cloned.qurban_description ?? '';
+            cloned.agenda_title = cloned.agenda_title ?? '';
+            cloned.agenda_description = cloned.agenda_description ?? '';
         } else if (isAboutKey(s.key)) {
             cloned.headline = cloned.headline ?? '';
             cloned.history = cloned.history ?? '';
@@ -148,6 +207,25 @@ const removeOfficer = (settingId: number, idx: number) => {
     drafts[settingId].officers.splice(idx, 1);
 };
 
+// Cegah pergeseran indeks saat upload/hapus foto pengurus sebelum daftar disimpan
+const hasUnsavedOfficerChanges = (setting: AppSettingItem): boolean => {
+    if (!isAboutKey(setting.key)) return false;
+    const saved = Array.isArray(setting.value?.officers) ? setting.value.officers : [];
+    const draft = Array.isArray(drafts[setting.id]?.officers) ? drafts[setting.id].officers : [];
+
+    if (saved.length !== draft.length) return true;
+
+    return saved.some((row: any, idx: number) => {
+        const d = draft[idx];
+        if (!d) return true;
+        return (
+            String(row?.photo_path ?? '') !== String(d?.photo_path ?? '') ||
+            String(row?.role ?? '').trim() !== String(d?.role ?? '').trim() ||
+            String(row?.name ?? '').trim() !== String(d?.name ?? '').trim()
+        );
+    });
+};
+
 // --- Officer Photo Upload / Delete ---
 const officerPhotoInputRefs = reactive<Record<string, HTMLInputElement | null>>({});
 const officerPhotoUploading = reactive<Record<string, boolean>>({});
@@ -159,8 +237,13 @@ const setOfficerPhotoInputRef = (key: string, el: unknown) => {
     officerPhotoInputRefs[key] = el instanceof HTMLInputElement ? el : null;
 };
 
-const triggerOfficerPhotoPick = (settingId: number, idx: number) => {
-    const key = officerPhotoKey(settingId, idx);
+const triggerOfficerPhotoPick = (setting: AppSettingItem, idx: number) => {
+    const key = officerPhotoKey(setting.id, idx);
+    if (hasUnsavedOfficerChanges(setting)) {
+        officerPhotoErrors[key] =
+            'Simpan perubahan daftar pengurus terlebih dahulu sebelum mengunggah atau menghapus foto.';
+        return;
+    }
     officerPhotoErrors[key] = '';
     officerPhotoInputRefs[key]?.click();
 };
@@ -171,6 +254,13 @@ const onOfficerPhotoChange = (setting: AppSettingItem, idx: number, event: Event
     const key = officerPhotoKey(setting.id, idx);
 
     if (!file) return;
+
+    if (hasUnsavedOfficerChanges(setting)) {
+        officerPhotoErrors[key] =
+            'Simpan perubahan daftar pengurus terlebih dahulu sebelum mengunggah foto.';
+        target.value = '';
+        return;
+    }
 
     officerPhotoErrors[key] = '';
     officerPhotoUploading[key] = true;
@@ -195,9 +285,15 @@ const onOfficerPhotoChange = (setting: AppSettingItem, idx: number, event: Event
 };
 
 const deleteOfficerPhoto = (setting: AppSettingItem, idx: number) => {
+    const key = officerPhotoKey(setting.id, idx);
+    if (hasUnsavedOfficerChanges(setting)) {
+        officerPhotoErrors[key] =
+            'Simpan perubahan daftar pengurus terlebih dahulu sebelum menghapus foto.';
+        return;
+    }
+
     if (!window.confirm('Hapus foto pengurus ini?')) return;
 
-    const key = officerPhotoKey(setting.id, idx);
     officerPhotoErrors[key] = '';
     officerPhotoUploading[key] = true;
 
@@ -229,6 +325,13 @@ const saveSetting = (setting: AppSettingItem) => {
             bank_account_info: String(payloadValue.bank_account_info ?? '').trim() || null,
             allow_on_site_payment: Boolean(payloadValue.allow_on_site_payment ?? true),
         };
+    } else if (setting.key === 'public_board') {
+        payloadValue = {
+            enabled: Boolean(payloadValue.enabled ?? true),
+            show_muzakki_list: Boolean(payloadValue.show_muzakki_list ?? true),
+            show_qurban_list: Boolean(payloadValue.show_qurban_list ?? true),
+            cache_ttl_seconds: Number(payloadValue.cache_ttl_seconds ?? 20),
+        };
     } else if (setting.key === 'self_service') {
         payloadValue = {
             zakat_enabled: Boolean(payloadValue.zakat_enabled ?? true),
@@ -240,6 +343,22 @@ const saveSetting = (setting: AppSettingItem) => {
         payloadValue = {
             allow_operator: Boolean(payloadValue.allow_operator ?? false),
             allow_pengawas: Boolean(payloadValue.allow_pengawas ?? false),
+        };
+    } else if (setting.key === 'home_hero') {
+        const trimOrNull = (val: unknown): string | null => {
+            const trimmed = String(val ?? '').trim();
+            return trimmed.length > 0 ? trimmed : null;
+        };
+
+        payloadValue = {
+            greeting_title: trimOrNull(payloadValue.greeting_title),
+            greeting_description: trimOrNull(payloadValue.greeting_description),
+            ramadan_title: trimOrNull(payloadValue.ramadan_title),
+            ramadan_description: trimOrNull(payloadValue.ramadan_description),
+            qurban_title: trimOrNull(payloadValue.qurban_title),
+            qurban_description: trimOrNull(payloadValue.qurban_description),
+            agenda_title: trimOrNull(payloadValue.agenda_title),
+            agenda_description: trimOrNull(payloadValue.agenda_description),
         };
     } else if (isAboutKey(setting.key)) {
         const cleanedOfficers = Array.isArray(payloadValue.officers)
@@ -419,6 +538,7 @@ onBeforeUnmount(() => {
                     :class="
                         setting.key === 'payment_qris' ||
                         setting.key === 'qurban_payment_qris' ||
+                        setting.key === 'home_hero' ||
                         isAboutKey(setting.key)
                             ? 'lg:col-span-2'
                             : ''
@@ -432,6 +552,7 @@ onBeforeUnmount(() => {
                                         v-if="setting.key === 'payment_qris' || setting.key === 'qurban_payment_qris'"
                                         class="h-4 w-4 text-[#065F46]"
                                     />
+                                    <Sparkles v-else-if="setting.key === 'home_hero'" class="h-4 w-4 text-[#065F46]" />
                                     <Info v-else-if="isAboutKey(setting.key)" class="h-4 w-4 text-[#065F46]" />
                                     <Shield v-else-if="setting.key === 'qurban_access'" class="h-4 w-4 text-[#065F46]" />
                                     <Archive v-else-if="setting.key === 'archive_access'" class="h-4 w-4 text-[#065F46]" />
@@ -466,6 +587,58 @@ onBeforeUnmount(() => {
                             <div>
                                 <label class="mb-1 block text-xs font-semibold text-[#57534E]">No. WhatsApp Panitia</label>
                                 <input v-model="drafts[setting.id].whatsapp_committee" type="text" placeholder="6281234567890" class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] px-3 text-sm tabular-nums" />
+                            </div>
+                        </div>
+
+                        <!-- home_hero -->
+                        <div v-else-if="setting.key === 'home_hero'" class="space-y-4">
+                            <p class="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs text-[#065F46]">
+                                Kosongkan kolom mana pun jika ingin memakai teks bawaan otomatis dari portal. Perubahan langsung tampil di slideshow banner utama <strong>Beranda (/)</strong>.
+                            </p>
+
+                            <div class="grid gap-4 lg:grid-cols-2">
+                                <div
+                                    v-for="slide in homeHeroSections"
+                                    :key="slide.titleKey"
+                                    class="space-y-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-4"
+                                >
+                                    <div>
+                                        <h4 class="text-sm font-extrabold text-[#1C1917]">{{ slide.label }}</h4>
+                                        <p class="text-[11px] text-[#78716C]">{{ slide.hint }}</p>
+                                    </div>
+
+                                    <div>
+                                        <div class="mb-1 flex items-center justify-between gap-2">
+                                            <label class="text-xs font-semibold text-[#57534E]">Judul (opsional)</label>
+                                            <span class="text-[11px] text-[#78716C] tabular-nums">
+                                                {{ (drafts[setting.id][slide.titleKey] ?? '').length }}/140
+                                            </span>
+                                        </div>
+                                        <input
+                                            v-model="drafts[setting.id][slide.titleKey]"
+                                            type="text"
+                                            maxlength="140"
+                                            :placeholder="slide.titlePlaceholder"
+                                            class="min-h-10 w-full rounded-xl border border-[#E7E5E4] bg-white px-3 text-sm focus:border-[#065F46] focus:outline-none"
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <div class="mb-1 flex items-center justify-between gap-2">
+                                            <label class="text-xs font-semibold text-[#57534E]">Deskripsi (opsional)</label>
+                                            <span class="text-[11px] text-[#78716C] tabular-nums">
+                                                {{ (drafts[setting.id][slide.descKey] ?? '').length }}/400
+                                            </span>
+                                        </div>
+                                        <textarea
+                                            v-model="drafts[setting.id][slide.descKey]"
+                                            rows="3"
+                                            maxlength="400"
+                                            :placeholder="slide.descPlaceholder"
+                                            class="w-full rounded-xl border border-[#E7E5E4] bg-white p-3 text-sm focus:border-[#065F46] focus:outline-none"
+                                        />
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
@@ -578,7 +751,7 @@ onBeforeUnmount(() => {
                                             }}
                                         </p>
                                         <p class="text-[11px] text-[#57534E]">
-                                            Maksimal 20 baris. Format foto: PNG, JPG, WebP (maks 2 MB). Simpan baris baru terlebih dahulu sebelum mengunggah foto.
+                                            Maksimal 20 baris. Format foto: PNG, JPG, WebP (maks 2 MB). Simpan perubahan daftar pengurus terlebih dahulu sebelum mengunggah atau menghapus foto.
                                         </p>
                                     </div>
                                     <button
@@ -589,6 +762,13 @@ onBeforeUnmount(() => {
                                     >
                                         <Plus class="h-3.5 w-3.5" /> Tambah Pengurus
                                     </button>
+                                </div>
+
+                                <div
+                                    v-if="hasUnsavedOfficerChanges(setting)"
+                                    class="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-xs text-[#B45309]"
+                                >
+                                    Ada perubahan susunan atau data pengurus yang belum disimpan. Klik tombol <strong>Simpan</strong> di kanan bawah kartu ini terlebih dahulu sebelum mengunggah atau menghapus foto agar urutan foto tidak tertukar.
                                 </div>
 
                                 <p
@@ -606,7 +786,7 @@ onBeforeUnmount(() => {
                                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
                                         <!-- Thumbnail Foto -->
                                         <div class="flex shrink-0 items-center gap-2.5">
-                                            <div class="h-12 w-12 overflow-hidden rounded-full border border-[#E7E5E4] bg-[#F5F5F4] flex items-center justify-center">
+                                            <div class="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-[#E7E5E4] bg-[#F5F5F4]">
                                                 <img
                                                     v-if="officer.photo_url"
                                                     :src="officer.photo_url"
@@ -628,9 +808,12 @@ onBeforeUnmount(() => {
                                                 <button
                                                     v-if="officer.persisted"
                                                     type="button"
-                                                    :disabled="officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))]"
-                                                    class="inline-flex min-h-7 items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-[11px] font-semibold text-[#1C1917] disabled:opacity-50"
-                                                    @click="triggerOfficerPhotoPick(setting.id, Number(idx))"
+                                                    :disabled="
+                                                        officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))] ||
+                                                        hasUnsavedOfficerChanges(setting)
+                                                    "
+                                                    class="inline-flex min-h-7 items-center gap-1 rounded-lg border border-[#E7E5E4] bg-[#FAFAF9] px-2.5 text-[11px] font-semibold text-[#1C1917] disabled:cursor-not-allowed disabled:opacity-50"
+                                                    @click="triggerOfficerPhotoPick(setting, Number(idx))"
                                                 >
                                                     <ImagePlus class="h-3 w-3" />
                                                     {{
@@ -651,8 +834,11 @@ onBeforeUnmount(() => {
                                                 <button
                                                     v-if="officer.persisted && officer.photo_url"
                                                     type="button"
-                                                    :disabled="officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))]"
-                                                    class="inline-flex min-h-6 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
+                                                    :disabled="
+                                                        officerPhotoUploading[officerPhotoKey(setting.id, Number(idx))] ||
+                                                        hasUnsavedOfficerChanges(setting)
+                                                    "
+                                                    class="inline-flex min-h-6 items-center gap-1 rounded-lg px-2 text-[10px] font-bold text-[#B91C1C] hover:bg-[#FEF2F2] disabled:cursor-not-allowed disabled:opacity-50"
                                                     @click="deleteOfficerPhoto(setting, Number(idx))"
                                                 >
                                                     <Trash2 class="h-2.5 w-2.5" /> Hapus Foto

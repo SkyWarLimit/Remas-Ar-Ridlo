@@ -761,7 +761,7 @@ html.dark .hover\:bg-gray-50:hover {
     animation-delay: 60ms;
 }
 
-/* --- 5. Micro-Interactions Khusus Perangkat Hover (Desktop/Trackpad) --- */
+/* --- 5. Micro-Interactions Khusus Perangkat Hover --- */
 .card-rice,
 .card-cash,
 .btn-emerald,
@@ -772,7 +772,7 @@ html.dark .hover\:bg-gray-50:hover {
         background 200ms ease;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) {
     .card-rice:hover,
     .card-cash:hover {
         transform: translateY(-2px);
@@ -876,7 +876,7 @@ html.dark .bg-black\/45 {
     }
 }
 
-/* --- Spotlight Card Effect --- */
+/* --- Spotlight Card Effect (Fixed: tegas terlihat & tetap aktif di reduced-motion) --- */
 .spotlight-card {
     position: relative;
     overflow: hidden;
@@ -885,7 +885,8 @@ html.dark .bg-black\/45 {
     transition:
         border-color 220ms ease,
         transform 220ms ease,
-        box-shadow 220ms ease;
+        box-shadow 220ms ease,
+        background 200ms ease;
 }
 
 .spotlight-card::before {
@@ -897,33 +898,34 @@ html.dark .bg-black\/45 {
     pointer-events: none;
     opacity: 0;
     background: radial-gradient(
-        420px circle at var(--spotlight-x) var(--spotlight-y),
-        rgba(5, 150, 105, 0.13),
-        transparent 62%
+        340px circle at var(--spotlight-x) var(--spotlight-y),
+        rgba(5, 150, 105, 0.22),
+        rgba(16, 185, 129, 0.08) 40%,
+        transparent 70%
     );
-    transition: opacity 250ms ease;
+    transition: opacity 220ms ease;
 }
 
 html.dark .spotlight-card::before {
     background: radial-gradient(
-        440px circle at var(--spotlight-x) var(--spotlight-y),
-        rgba(16, 185, 129, 0.18),
-        rgba(245, 158, 11, 0.05) 38%,
-        transparent 68%
+        360px circle at var(--spotlight-x) var(--spotlight-y),
+        rgba(16, 185, 129, 0.28),
+        rgba(245, 158, 11, 0.1) 38%,
+        transparent 70%
     );
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (hover: hover) {
     .spotlight-card:hover::before {
         opacity: 1;
     }
 
     .spotlight-card:hover {
-        border-color: rgba(6, 95, 70, 0.35);
+        border-color: rgba(6, 95, 70, 0.4);
     }
 
     html.dark .spotlight-card:hover {
-        border-color: rgba(16, 185, 129, 0.42);
+        border-color: rgba(16, 185, 129, 0.48);
     }
 }
 
@@ -942,14 +944,27 @@ html.dark .spotlight-card::before {
     transform: translateY(0);
 }
 
+/* Jangan sembunyikan spotlight saat reduced-motion aktif (bukan animasi berjalan sendiri) */
 @media (prefers-reduced-motion: reduce) {
+    .spotlight-card,
     .spotlight-card::before {
-        display: none;
+        transition: none !important;
     }
 
     .scroll-reveal {
         opacity: 1 !important;
         transform: none !important;
         transition: none !important;
+    }
+}
+
+@media print {
+    .spotlight-card::before {
+        display: none !important;
+    }
+
+    .scroll-reveal {
+        opacity: 1 !important;
+        transform: none !important;
     }
 }

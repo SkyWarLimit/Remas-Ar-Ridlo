@@ -47,6 +47,12 @@ class PublicPortalController extends Controller
         $settings = $this->loadPublicSettings();
         $boardEnabled = (bool) data_get($settings, 'public_board.enabled', true);
 
+        $homeHero = Cache::rememberForever(AppSettingController::HOME_HERO_CACHE_KEY, function (): array {
+            $value = AppSetting::query()->where('key', 'home_hero')->value('value');
+
+            return is_array($value) ? $value : [];
+        });
+
         $boardType = $activePeriod?->type?->value;
         $zakatBoard = ($activePeriod && $boardEnabled && $activePeriod->type === PeriodType::Ramadan)
             ? $this->zakatService->getPublicBoardSummary($activePeriod)
@@ -62,6 +68,16 @@ class PublicPortalController extends Controller
                 'zakat_rice_enabled' => true,
                 'takjil_enabled' => true,
                 'qurban_enabled' => true,
+            ],
+            'heroContent' => [
+                'greeting_title' => $homeHero['greeting_title'] ?? null,
+                'greeting_description' => $homeHero['greeting_description'] ?? null,
+                'ramadan_title' => $homeHero['ramadan_title'] ?? null,
+                'ramadan_description' => $homeHero['ramadan_description'] ?? null,
+                'qurban_title' => $homeHero['qurban_title'] ?? null,
+                'qurban_description' => $homeHero['qurban_description'] ?? null,
+                'agenda_title' => $homeHero['agenda_title'] ?? null,
+                'agenda_description' => $homeHero['agenda_description'] ?? null,
             ],
             'periodMode' => $activePeriod?->type?->value ?? 'off_season',
             'period' => $activePeriod ? [

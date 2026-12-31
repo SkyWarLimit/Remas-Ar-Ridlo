@@ -11,7 +11,18 @@ import {
     Info,
     Sparkles,
 } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { type Component, computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+
+export interface HomeHeroContent {
+    greeting_title?: string | null;
+    greeting_description?: string | null;
+    ramadan_title?: string | null;
+    ramadan_description?: string | null;
+    qurban_title?: string | null;
+    qurban_description?: string | null;
+    agenda_title?: string | null;
+    agenda_description?: string | null;
+}
 
 const props = defineProps<{
     orgName: string;
@@ -20,13 +31,14 @@ const props = defineProps<{
     periodName?: string | null;
     zakatEnabled?: boolean;
     takjilEnabled?: boolean;
+    heroContent?: HomeHeroContent | null;
 }>();
 
 interface SlideAction {
     label: string;
     href: string;
     primary?: boolean;
-    icon: any;
+    icon: Component;
 }
 
 interface HeroSlide {
@@ -37,12 +49,27 @@ interface HeroSlide {
     actions: SlideAction[];
 }
 
+const AUTOPLAY_INTERVAL_MS = 5000;
+
+const pickText = (value: string | null | undefined, fallback: string): string => {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
+    return trimmed.length > 0 ? trimmed : fallback;
+};
+
 const slides = computed<HeroSlide[]>(() => {
+    const content = props.heroContent ?? {};
+
     const greetingSlide: HeroSlide = {
         key: 'greeting',
         badge: `Portal Resmi • ${props.mosqueName}`,
-        title: "Assalamu'alaikum Warahmatullahi Wabarakatuh",
-        description: `Selamat datang di pusat layanan dan informasi digital ${props.orgName}. Pantau rekap amanah secara transparan, jadwal kajian rutin, hingga agenda kegiatan jamaah dalam satu tempat.`,
+        title: pickText(
+            content.greeting_title,
+            "Assalamu'alaikum Warahmatullahi Wabarakatuh",
+        ),
+        description: pickText(
+            content.greeting_description,
+            `Selamat datang di pusat layanan dan informasi digital ${props.orgName}. Pantau rekap amanah secara transparan, jadwal kajian rutin, hingga agenda kegiatan jamaah dalam satu tempat.`,
+        ),
         actions: [
             { label: 'Tentang Kami', href: '/tentang', primary: true, icon: Info },
             { label: 'Jadwal Rutin', href: '/agenda-rutin', icon: CalendarClock },
@@ -55,9 +82,14 @@ const slides = computed<HeroSlide[]>(() => {
             {
                 key: 'qurban',
                 badge: props.periodName || 'Periode Idul Adha',
-                title: 'Layanan Qurban Transparan & Terpantau',
-                description:
+                title: pickText(
+                    content.qurban_title,
+                    'Layanan Qurban Transparan & Terpantau',
+                ),
+                description: pickText(
+                    content.qurban_description,
                     'Lihat ketersediaan slot patungan sapi, daftar hewan qurban kambing/domba, serta pantau status penyembelihan hingga distribusi secara langsung.',
+                ),
                 actions: [
                     { label: 'Info & Rekap Qurban', href: '/info-qurban', primary: true, icon: CalendarRange },
                     { label: 'Daftar Qurban', href: '/ajukan-qurban', icon: ArrowRight },
@@ -72,7 +104,12 @@ const slides = computed<HeroSlide[]>(() => {
             actions.push({ label: 'Ajukan Zakat', href: '/ajukan-zakat', primary: true, icon: HeartHandshake });
         }
         if (props.takjilEnabled !== false) {
-            actions.push({ label: 'Jadwal Takjil', href: '/jadwal-takjil', primary: actions.length === 0, icon: CalendarDays });
+            actions.push({
+                label: 'Jadwal Takjil',
+                href: '/jadwal-takjil',
+                primary: actions.length === 0,
+                icon: CalendarDays,
+            });
         }
         if (actions.length === 0) {
             actions.push({ label: 'Cek Status Zakat', href: '/cek-zakat', primary: true, icon: HeartHandshake });
@@ -83,9 +120,14 @@ const slides = computed<HeroSlide[]>(() => {
             {
                 key: 'ramadan',
                 badge: props.periodName || 'Periode Ramadan',
-                title: 'Layanan Zakat & Donasi Takjil Ramadan',
-                description:
+                title: pickText(
+                    content.ramadan_title,
+                    'Layanan Zakat & Donasi Takjil Ramadan',
+                ),
+                description: pickText(
+                    content.ramadan_description,
                     'Ajukan setoran zakat fitrah, mal, fidyah, maupun infaq dengan rincian terpisah beras & uang, atau pilih hari berbagi takjil untuk jamaah masjid.',
+                ),
                 actions,
             },
         ];
@@ -96,9 +138,14 @@ const slides = computed<HeroSlide[]>(() => {
         {
             key: 'agenda',
             badge: 'Kegiatan Masjid',
-            title: 'Agenda Kajian Rutin & Program Jamaah',
-            description:
+            title: pickText(
+                content.agenda_title,
+                'Agenda Kajian Rutin & Program Jamaah',
+            ),
+            description: pickText(
+                content.agenda_description,
                 'Ikuti jadwal pengajian rutin, daftar khotib Jumat, serta beragam kegiatan keagamaan dan sosial yang diselenggarakan bersama remaja masjid.',
+            ),
             actions: [
                 { label: 'Lihat Jadwal Rutin', href: '/agenda-rutin', primary: true, icon: CalendarClock },
                 { label: 'Kegiatan Terbaru', href: '/kegiatan', icon: Sparkles },
@@ -107,65 +154,147 @@ const slides = computed<HeroSlide[]>(() => {
     ];
 });
 
+const sectionRef = ref<HTMLElement | null>(null);
 const activeIndex = ref(0);
-const isPaused = ref(false);
+const isHovered = ref(false);
+const isFocusPaused = ref(false);
+const prefersReducedMotion = ref(false);
+
+const isPaused = computed(() => isHovered.value || isFocusPaused.value);
+
 let slideTimer: ReturnType<typeof setInterval> | null = null;
+let motionQuery: MediaQueryList | null = null;
 
 const currentSlide = computed(() => slides.value[activeIndex.value] ?? slides.value[0]);
+
+watch(
+    () => slides.value.length,
+    (len) => {
+        if (len === 0) {
+            activeIndex.value = 0;
+        } else if (activeIndex.value >= len) {
+            activeIndex.value = 0;
+        }
+    },
+);
+
+const clearTimer = () => {
+    if (slideTimer) {
+        clearInterval(slideTimer);
+        slideTimer = null;
+    }
+};
+
+const startAutoPlay = () => {
+    clearTimer();
+    if (typeof window === 'undefined') return;
+
+    slideTimer = setInterval(() => {
+        if (!isPaused.value && !document.hidden) {
+            const total = slides.value.length;
+            if (total > 1) {
+                activeIndex.value = (activeIndex.value + 1) % total;
+            }
+        }
+    }, AUTOPLAY_INTERVAL_MS);
+};
 
 const goTo = (index: number) => {
     const total = slides.value.length;
     if (total === 0) return;
     activeIndex.value = (index + total) % total;
+    startAutoPlay();
 };
 
 const nextSlide = () => goTo(activeIndex.value + 1);
 const prevSlide = () => goTo(activeIndex.value - 1);
 
-const startAutoPlay = () => {
-    if (slideTimer) clearInterval(slideTimer);
-    if (typeof window === 'undefined') return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+const handlePointerEnter = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse') {
+        isHovered.value = true;
+    }
+};
 
-    slideTimer = setInterval(() => {
-        if (!isPaused.value && !document.hidden) {
-            nextSlide();
+const handlePointerLeave = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse') {
+        isHovered.value = false;
+        if (!isFocusPaused.value) {
+            startAutoPlay();
         }
-    }, 6500);
+    }
+};
+
+const handleFocusIn = (event: FocusEvent) => {
+    const target = event.target as HTMLElement | null;
+    if (target?.matches(':focus-visible')) {
+        isFocusPaused.value = true;
+    }
+};
+
+const handleFocusOut = (event: FocusEvent) => {
+    const nextTarget = event.relatedTarget as Node | null;
+    if (!sectionRef.value?.contains(nextTarget)) {
+        isFocusPaused.value = false;
+        if (!isHovered.value) {
+            startAutoPlay();
+        }
+    }
+};
+
+const handleVisibilityChange = () => {
+    if (typeof document !== 'undefined' && !document.hidden) {
+        startAutoPlay();
+    }
+};
+
+const handleMotionChange = (event: MediaQueryListEvent) => {
+    prefersReducedMotion.value = event.matches;
 };
 
 onMounted(() => {
+    if (typeof window !== 'undefined') {
+        motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        prefersReducedMotion.value = motionQuery.matches;
+        motionQuery.addEventListener?.('change', handleMotionChange);
+    }
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     startAutoPlay();
 });
 
 onBeforeUnmount(() => {
-    if (slideTimer) {
-        clearInterval(slideTimer);
-        slideTimer = null;
+    clearTimer();
+    motionQuery?.removeEventListener?.('change', handleMotionChange);
+    motionQuery = null;
+    if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
 });
 </script>
 
 <template>
     <section
+        ref="sectionRef"
         class="bg-hero-remas relative overflow-hidden rounded-3xl px-6 py-8 text-white shadow-sm sm:px-10 sm:py-10"
         aria-roledescription="carousel"
         aria-label="Sapaan dan Informasi Layanan"
-        @mouseenter="isPaused = true"
-        @mouseleave="isPaused = false"
-        @focusin="isPaused = true"
-        @focusout="isPaused = false"
+        @pointerenter="handlePointerEnter"
+        @pointerleave="handlePointerLeave"
+        @focusin="handleFocusIn"
+        @focusout="handleFocusOut"
     >
-        <!-- Navigasi slide -->
+        <div class="hero-pattern-overlay pointer-events-none absolute inset-0" aria-hidden="true" />
+
         <div class="relative z-10 min-h-[210px] sm:min-h-[190px]">
             <Transition
                 mode="out-in"
-                enter-active-class="transition duration-300 ease-out"
-                enter-from-class="translate-y-2 opacity-0"
+                :enter-active-class="prefersReducedMotion ? '' : 'transition duration-300 ease-out'"
+                :enter-from-class="prefersReducedMotion ? '' : 'translate-y-2 opacity-0'"
                 enter-to-class="translate-y-0 opacity-100"
-                leave-active-class="transition duration-200 ease-in"
+                :leave-active-class="prefersReducedMotion ? '' : 'transition duration-200 ease-in'"
                 leave-from-class="translate-y-0 opacity-100"
-                leave-to-class="-translate-y-2 opacity-0"
+                :leave-to-class="prefersReducedMotion ? '' : '-translate-y-2 opacity-0'"
             >
                 <div :key="currentSlide.key" class="max-w-3xl space-y-4">
                     <span
@@ -203,7 +332,6 @@ onBeforeUnmount(() => {
             </Transition>
         </div>
 
-        <!-- Indikator dot & panah -->
         <div class="relative z-10 mt-6 flex items-center justify-between gap-4 border-t border-white/15 pt-4">
             <div class="flex items-center gap-2" role="tablist" aria-label="Pilih slide">
                 <button

@@ -13,10 +13,12 @@ import {
     Wallet,
     Wheat,
 } from 'lucide-vue-next';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import HeroGreetingSlider from '@/components/remas/HeroGreetingSlider.vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import HeroGreetingSlider, {
+    type HomeHeroContent,
+} from '@/components/remas/HeroGreetingSlider.vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
-import { handleSpotlightMove } from '@/composables/useSpotlightAndReveal';
+import { handleSpotlightMove, useScrollReveal } from '@/composables/useSpotlightAndReveal';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import {
     eventCategoryLabel,
@@ -140,7 +142,9 @@ const props = defineProps<{
         zakat_enabled: boolean;
         zakat_rice_enabled?: boolean;
         takjil_enabled: boolean;
+        qurban_enabled?: boolean;
     };
+    heroContent?: HomeHeroContent | null;
     periodMode?: 'ramadan' | 'idul_adha' | 'off_season';
     period: {
         id: number;
@@ -159,6 +163,9 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
+const pageRootRef = ref<HTMLElement | null>(null);
+const { observeAll } = useScrollReveal(pageRootRef);
+
 const liveBoard = ref<BoardSummary | null>(props.board);
 const liveQurbanBoard = ref<QurbanBoardSummary | null>(props.qurbanBoard ?? null);
 const isRefreshing = ref(false);
@@ -220,13 +227,30 @@ const qurbanTypeCards = computed(() => {
 const showMuzakkiList = computed(() => liveBoard.value?.show_muzakki_list !== false);
 const showQurbanList = computed(() => liveQurbanBoard.value?.show_qurban_list !== false);
 
+// Pastikan elemen .scroll-reveal yang muncul dinamis ikut ter-observe
+watch(
+    [
+        effectivePeriodMode,
+        () => liveBoard.value !== null,
+        () => liveQurbanBoard.value !== null,
+        showMuzakkiList,
+        showQurbanList,
+        () => props.upcomingSchedules.length,
+        () => props.upcomingEvents.length,
+    ],
+    async () => {
+        await nextTick();
+        observeAll();
+    },
+);
+
 const qurbanProgressPercent = (used: number, max: number): number => {
     if (max <= 0) return 0;
     return Math.min(100, Math.round((used / max) * 100));
 };
 
 const fetchBoard = async () => {
-    if (!props.board || !isRamadan.value || isRefreshing.value) return;
+    if (!liveBoard.value || !isRamadan.value || isRefreshing.value) return;
     isRefreshing.value = true;
     try {
         const res = await fetch('/papan-zakat/data', {
@@ -236,6 +260,8 @@ const fetchBoard = async () => {
         const json = await res.json();
         if (json.enabled && json.data) {
             liveBoard.value = json.data;
+        } else if (json.enabled === false) {
+            liveBoard.value = null;
         }
     } catch {
         // Diamkan agar tampilan lama tetap terbaca jika koneksi sempat putus
@@ -245,7 +271,7 @@ const fetchBoard = async () => {
 };
 
 const fetchQurbanBoard = async () => {
-    if (!props.qurbanBoard || !isIdulAdha.value || isRefreshing.value) return;
+    if (!liveQurbanBoard.value || !isIdulAdha.value || isRefreshing.value) return;
     isRefreshing.value = true;
     try {
         const res = await fetch('/papan-qurban/data', {
@@ -255,6 +281,8 @@ const fetchQurbanBoard = async () => {
         const json = await res.json();
         if (json.enabled && json.data) {
             liveQurbanBoard.value = json.data;
+        } else if (json.enabled === false) {
+            liveQurbanBoard.value = null;
         }
     } catch {
         // Diamkan agar tampilan lama tetap terbaca jika koneksi sempat putus
@@ -268,19 +296,14 @@ const formatItemAmount = (item: BoardItem): string => {
 };
 
 onMounted(() => {
-    if (props.board && isRamadan.value) {
-        pollTimer = setInterval(() => {
-            if (typeof document !== 'undefined' && !document.hidden) {
-                fetchBoard();
-            }
-        }, 30000);
-    } else if (props.qurbanBoard && isIdulAdha.value) {
-        pollTimer = setInterval(() => {
-            if (typeof document !== 'undefined' && !document.hidden) {
-                fetchQurbanBoard();
-            }
-        }, 30000);
-    }
+    pollTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        if (isRamadan.value && liveBoard.value) {
+            fetchBoard();
+        } else if (isIdulAdha.value && liveQurbanBoard.value) {
+            fetchQurbanBoard();
+        }
+    }, 30000);
 });
 
 onUnmounted(() => {
@@ -295,7 +318,7 @@ onUnmounted(() => {
     <PublicLayout>
         <Head :title="`Beranda — ${orgProfile.organization_name || 'Remas Ar-Ridlo'}`" />
 
-        <div class="space-y-8">
+        <div ref="pageRootRef" class="space-y-8">
             <!-- Hero Greeting & Active Service Slider -->
             <HeroGreetingSlider
                 :org-name="orgProfile.organization_name || 'Remas Ar-Ridlo'"
@@ -304,6 +327,7 @@ onUnmounted(() => {
                 :period-name="period?.name ?? null"
                 :zakat-enabled="selfService.zakat_enabled"
                 :takjil-enabled="selfService.takjil_enabled"
+                :hero-content="heroContent ?? null"
             />
 
             <!-- Papan Rekap Zakat Live (Ramadan) -->
@@ -389,7 +413,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Category Breakdown Chips -->
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div class="scroll-reveal grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <div
                         v-for="cat in categoryCards"
                         :key="cat.key"
@@ -414,7 +438,7 @@ onUnmounted(() => {
                 <!-- Recent Verified Muzakki (Privacy-Safe) -->
                 <div
                     v-if="showMuzakkiList"
-                    class="spotlight-card overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white"
+                    class="scroll-reveal spotlight-card overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white"
                     @mousemove="handleSpotlightMove"
                 >
                     <div class="flex flex-col justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4 sm:flex-row sm:items-center">
@@ -520,7 +544,7 @@ onUnmounted(() => {
                 <!-- Notice when muzakki list hidden by admin -->
                 <div
                     v-else
-                    class="spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    class="scroll-reveal spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
                     @mousemove="handleSpotlightMove"
                 >
                     <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
@@ -624,7 +648,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Breakdown per Jenis Hewan -->
-                <div class="grid gap-3 sm:grid-cols-3">
+                <div class="scroll-reveal grid gap-3 sm:grid-cols-3">
                     <div
                         v-for="item in qurbanTypeCards"
                         :key="item.key"
@@ -642,7 +666,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Preview Daftar Hewan Qurban (Privacy-Safe) -->
-                <div v-if="showQurbanList" class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
+                <div v-if="showQurbanList" class="scroll-reveal overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
                     <div class="flex flex-col justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4 sm:flex-row sm:items-center">
                         <h3 class="text-base font-bold text-[#1C1917]">Daftar Hewan Qurban</h3>
                         <p class="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
@@ -729,7 +753,7 @@ onUnmounted(() => {
 
                 <div
                     v-else
-                    class="spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    class="scroll-reveal spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
                     @mousemove="handleSpotlightMove"
                 >
                     <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
@@ -740,7 +764,7 @@ onUnmounted(() => {
             <!-- Neutral Off-Season Info -->
             <section
                 v-else-if="isOffSeason"
-                class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
+                class="scroll-reveal spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
                 @mousemove="handleSpotlightMove"
             >
                 <CalendarClock class="mx-auto mb-2.5 h-8 w-8 text-[#065F46]" />
@@ -778,7 +802,7 @@ onUnmounted(() => {
             <!-- Info When Board Disabled on Active Period -->
             <section
                 v-else
-                class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
+                class="scroll-reveal spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
                 @mousemove="handleSpotlightMove"
             >
                 <CalendarRange v-if="isIdulAdha" class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
@@ -794,7 +818,7 @@ onUnmounted(() => {
             <!-- Upcoming Routine Schedules & Events -->
             <section
                 v-if="upcomingSchedules.length > 0 || upcomingEvents.length > 0"
-                class="grid gap-6 lg:grid-cols-2"
+                class="scroll-reveal grid gap-6 lg:grid-cols-2"
             >
                 <div
                     v-if="upcomingSchedules.length > 0"
