@@ -55,9 +55,9 @@ const mosqueName = computed(() => branding.value.mosque_name || 'Masjid Ar-Ridlo
 
 const mainNavLinks = [
     { label: 'Beranda', href: '/', icon: Home },
-    { label: 'About', href: '/tentang', icon: Info },
+    { label: 'Tentang Kami', href: '/tentang', icon: Info },
     { label: 'Jadwal Rutin', href: '/agenda-rutin', icon: CalendarClock },
-    { label: 'Event', href: '/kegiatan', icon: Sparkles },
+    { label: 'Kegiatan', href: '/kegiatan', icon: Sparkles },
 ];
 
 const periodLabel = computed(() => {
@@ -109,8 +109,8 @@ const isActive = (href: string) => {
 };
 
 const isPeriodActive = computed(() =>
-    ['/ajukan-zakat', '/jadwal-takjil', '/cek-zakat', '/info-qurban'].some((prefix) =>
-        currentUrl.value.startsWith(prefix),
+    ['/ajukan-zakat', '/jadwal-takjil', '/cek-zakat', '/info-qurban', '/ajukan-qurban', '/cek-qurban'].some(
+        (prefix) => currentUrl.value.startsWith(prefix),
     ),
 );
 
@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
                                             class="font-bold text-[#065F46] hover:underline"
                                             @click="closePeriodMenu"
                                         >
-                                            Event Masjid
+                                            Kegiatan Masjid
                                         </Link>
                                     </div>
                                 </div>
@@ -289,7 +289,7 @@ onBeforeUnmount(() => {
                         href="/dashboard"
                         class="btn-emerald inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition"
                     >
-                        Dashboard
+                        Panel Pengurus
                     </Link>
                     <Link
                         v-else
@@ -353,7 +353,7 @@ onBeforeUnmount(() => {
                             </Link>
                         </template>
                         <p v-else class="px-2 py-1.5 text-xs text-[#57534E]">
-                            Belum ada layanan musiman aktif. Silakan cek Jadwal Rutin &amp; Event masjid.
+                            Belum ada layanan musiman aktif. Silakan cek Jadwal Rutin &amp; Kegiatan masjid.
                         </p>
                     </div>
 
@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
                         @click="mobileMenuOpen = false"
                     >
                         <LogIn class="h-4 w-4" />
-                        {{ currentUser ? 'Buka Dashboard' : 'Masuk Pengurus' }}
+                        {{ currentUser ? 'Buka Panel Pengurus' : 'Masuk Pengurus' }}
                     </Link>
                 </nav>
             </div>
@@ -382,9 +382,9 @@ onBeforeUnmount(() => {
             >
                 <p class="font-medium">{{ orgName }} • Portal Layanan &amp; Informasi {{ mosqueName }}</p>
                 <div class="flex flex-wrap items-center justify-center gap-4">
-                    <Link href="/tentang" class="hover:text-[#065F46]">About</Link>
+                    <Link href="/tentang" class="hover:text-[#065F46]">Tentang Kami</Link>
                     <Link href="/agenda-rutin" class="hover:text-[#065F46]">Jadwal Rutin</Link>
-                    <Link href="/kegiatan" class="hover:text-[#065F46]">Event</Link>
+                    <Link href="/kegiatan" class="hover:text-[#065F46]">Kegiatan</Link>
                     <Link
                         v-if="effectivePeriodMode === 'ramadan'"
                         href="/cek-zakat"

@@ -12,7 +12,8 @@ import {
     UserRound,
     Users,
 } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { handleSpotlightMove, useScrollReveal } from '@/composables/useSpotlightAndReveal';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 
 interface OfficerItem {
@@ -44,6 +45,13 @@ const props = defineProps<{
 }>();
 
 const activeTab = ref<'remas' | 'mosque'>('remas');
+const pageRootRef = ref<HTMLElement | null>(null);
+const { observeAll } = useScrollReveal(pageRootRef);
+
+watch(activeTab, async () => {
+    await nextTick();
+    observeAll();
+});
 
 const currentSection = computed<AboutSection>(() =>
     activeTab.value === 'mosque' ? props.mosqueAbout : props.about,
@@ -99,11 +107,11 @@ const hasAnyContent = computed(() => {
 
 <template>
     <PublicLayout>
-        <Head :title="`Tentang — ${orgProfile.organization_name}`" />
+        <Head :title="`Tentang Kami — ${orgProfile.organization_name}`" />
 
-        <div class="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:py-12">
+        <div ref="pageRootRef" class="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:px-6 lg:py-12">
             <!-- Header & Switcher Tab -->
-            <div class="flex flex-col items-center gap-5 text-center">
+            <div class="scroll-reveal flex flex-col items-center gap-5 text-center">
                 <div class="inline-flex rounded-2xl border border-[#E7E5E4] bg-white p-1.5 shadow-sm">
                     <button
                         type="button"
@@ -147,7 +155,9 @@ const hasAnyContent = computed(() => {
             <!-- Empty State jika profil belum diisi -->
             <div
                 v-if="!hasAnyContent"
-                class="rounded-3xl border border-[#E7E5E4] bg-white px-6 py-14 text-center"
+                :key="`empty-${activeTab}`"
+                class="spotlight-card scroll-reveal rounded-3xl border border-[#E7E5E4] bg-white px-6 py-14 text-center"
+                @mousemove="handleSpotlightMove"
             >
                 <Building2 v-if="activeTab === 'mosque'" class="mx-auto mb-3 h-10 w-10 text-[#A8A29E]" />
                 <Users v-else class="mx-auto mb-3 h-10 w-10 text-[#A8A29E]" />
@@ -163,7 +173,9 @@ const hasAnyContent = computed(() => {
                 <!-- Sejarah / Deskripsi -->
                 <section
                     v-if="currentSection.history"
-                    class="rounded-3xl border border-[#E7E5E4] bg-white p-6 shadow-sm sm:p-8"
+                    :key="`history-${activeTab}`"
+                    class="spotlight-card scroll-reveal rounded-3xl border border-[#E7E5E4] bg-white p-6 shadow-sm sm:p-8"
+                    @mousemove="handleSpotlightMove"
                 >
                     <h2 class="mb-3 text-lg font-extrabold text-[#1C1917]">
                         Tentang {{ currentTitle }}
@@ -176,11 +188,13 @@ const hasAnyContent = computed(() => {
                 <!-- Visi & Misi -->
                 <div
                     v-if="currentSection.vision || missionItems.length > 0"
+                    :key="`vm-${activeTab}`"
                     class="grid gap-5 md:grid-cols-2"
                 >
                     <section
                         v-if="currentSection.vision"
-                        class="rounded-3xl border border-[#A7F3D0] bg-[#ECFDF5] p-6 sm:p-7"
+                        class="spotlight-card scroll-reveal rounded-3xl border border-[#A7F3D0] bg-[#ECFDF5] p-6 sm:p-7"
+                        @mousemove="handleSpotlightMove"
                     >
                         <div class="mb-3 flex items-center gap-2 text-[#065F46]">
                             <Target class="h-5 w-5" />
@@ -193,7 +207,9 @@ const hasAnyContent = computed(() => {
 
                     <section
                         v-if="missionItems.length > 0"
-                        class="rounded-3xl border border-[#E7E5E4] bg-white p-6 sm:p-7"
+                        class="spotlight-card scroll-reveal rounded-3xl border border-[#E7E5E4] bg-white p-6 sm:p-7"
+                        style="transition-delay: 80ms"
+                        @mousemove="handleSpotlightMove"
                     >
                         <div class="mb-3 flex items-center gap-2 text-[#1C1917]">
                             <CheckCircle2 class="h-5 w-5 text-[#065F46]" />
@@ -213,8 +229,12 @@ const hasAnyContent = computed(() => {
                 </div>
 
                 <!-- Susunan Pengurus + Foto -->
-                <section v-if="currentSection.officers.length > 0" class="space-y-4">
-                    <div class="flex items-center gap-2">
+                <section
+                    v-if="currentSection.officers.length > 0"
+                    :key="`officers-${activeTab}`"
+                    class="space-y-4"
+                >
+                    <div class="scroll-reveal flex items-center gap-2">
                         <Users class="h-5 w-5 text-[#065F46]" />
                         <h2 class="text-xl font-extrabold tracking-tight text-[#1C1917]">
                             {{
@@ -228,8 +248,10 @@ const hasAnyContent = computed(() => {
                     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                         <article
                             v-for="(officer, idx) in currentSection.officers"
-                            :key="idx"
-                            class="flex items-center gap-4 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-sm"
+                            :key="`${activeTab}-${idx}`"
+                            class="spotlight-card scroll-reveal flex items-center gap-4 rounded-2xl border border-[#E7E5E4] bg-white p-4 shadow-sm"
+                            :style="{ transitionDelay: `${Math.min(idx * 60, 300)}ms` }"
+                            @mousemove="handleSpotlightMove"
                         >
                             <div class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#E7E5E4] bg-[#F5F5F4]">
                                 <img
@@ -254,7 +276,10 @@ const hasAnyContent = computed(() => {
             </template>
 
             <!-- Kontak & Lokasi -->
-            <section class="rounded-3xl border border-[#E7E5E4] bg-white p-6 shadow-sm sm:p-8">
+            <section
+                class="spotlight-card scroll-reveal rounded-3xl border border-[#E7E5E4] bg-white p-6 shadow-sm sm:p-8"
+                @mousemove="handleSpotlightMove"
+            >
                 <h2 class="mb-4 text-lg font-extrabold text-[#1C1917]">Kontak &amp; Lokasi</h2>
                 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <a
@@ -262,7 +287,8 @@ const hasAnyContent = computed(() => {
                         :href="waUrl"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="flex items-center gap-3 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-sm font-bold text-[#065F46] hover:opacity-90"
+                        class="spotlight-card flex items-center gap-3 rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-3.5 text-sm font-bold text-[#065F46] hover:opacity-90"
+                        @mousemove="handleSpotlightMove"
                     >
                         <Phone class="h-4 w-4 shrink-0" />
                         <span class="truncate">WhatsApp Panitia</span>
@@ -273,7 +299,8 @@ const hasAnyContent = computed(() => {
                         :href="currentSection.maps_url"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        class="spotlight-card flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        @mousemove="handleSpotlightMove"
                     >
                         <MapPin class="h-4 w-4 shrink-0 text-[#065F46]" />
                         <span class="truncate">Google Maps</span>
@@ -285,7 +312,8 @@ const hasAnyContent = computed(() => {
                         :href="instagramUrl"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        class="spotlight-card flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        @mousemove="handleSpotlightMove"
                     >
                         <Instagram class="h-4 w-4 shrink-0 text-[#065F46]" />
                         <span class="truncate">{{ currentSection.social_instagram }}</span>
@@ -294,7 +322,8 @@ const hasAnyContent = computed(() => {
                     <a
                         v-if="currentSection.email"
                         :href="`mailto:${currentSection.email}`"
-                        class="flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        class="spotlight-card flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 text-sm font-bold text-[#1C1917] hover:border-[#065F46]/40"
+                        @mousemove="handleSpotlightMove"
                     >
                         <Mail class="h-4 w-4 shrink-0 text-[#065F46]" />
                         <span class="truncate">{{ currentSection.email }}</span>

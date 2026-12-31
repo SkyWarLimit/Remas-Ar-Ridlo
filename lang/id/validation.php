@@ -88,5 +88,7 @@ return [
         'items.*.on_behalf_of' => 'Atas nama',
         'items.*.address' => 'Alamat peserta',
         'items.*.share_count' => 'Jumlah bagian',
+        'email' => 'Alamat email',
+        'password' => 'Password',
     ],
 ];

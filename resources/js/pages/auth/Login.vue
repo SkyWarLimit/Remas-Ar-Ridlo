@@ -23,7 +23,7 @@ const showPassword = ref(false);
 
 const orgName = computed(
     () =>
-        ((page.props.branding as { organization_name?: string } | undefined)?.organization_name) ||
+        (page.props.branding as { organization_name?: string } | undefined)?.organization_name ||
         'Remas Ar-Ridlo',
 );
 
@@ -33,7 +33,47 @@ const form = useForm({
     remember: false,
 });
 
+const errorSummary = computed(() => {
+    const emailErr = form.errors.email;
+    const passwordErr = form.errors.password;
+
+    if (emailErr && passwordErr) {
+        return 'Alamat email dan password belum sesuai. Silakan periksa kembali.';
+    }
+
+    return emailErr || passwordErr || null;
+});
+
+const validateBeforeSubmit = (): boolean => {
+    form.clearErrors();
+
+    const trimmedEmail = form.email.trim();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    let valid = true;
+
+    if (!trimmedEmail) {
+        form.setError('email', 'Alamat email wajib diisi.');
+        valid = false;
+    } else if (!emailPattern.test(trimmedEmail)) {
+        form.setError('email', 'Format alamat email tidak valid.');
+        valid = false;
+    }
+
+    if (!form.password) {
+        form.setError('password', 'Password wajib diisi.');
+        valid = false;
+    }
+
+    return valid;
+};
+
 const submit = () => {
+    if (!validateBeforeSubmit()) {
+        return;
+    }
+
+    form.email = form.email.trim();
+
     form.post('/login', {
         onFinish: () => {
             form.reset('password');
@@ -65,7 +105,17 @@ const submit = () => {
             <span>{{ status }}</span>
         </div>
 
-        <form class="space-y-4" @submit.prevent="submit">
+        <!-- Ringkasan error login -->
+        <div
+            v-if="errorSummary"
+            class="mb-4 flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-sm font-medium text-[#B91C1C]"
+            role="alert"
+        >
+            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{{ errorSummary }}</span>
+        </div>
+
+        <form class="space-y-4" novalidate @submit.prevent="submit">
             <!-- Email -->
             <div>
                 <label for="email" class="mb-1.5 block text-sm font-semibold text-[#1C1917]">
@@ -80,12 +130,12 @@ const submit = () => {
                         v-model="form.email"
                         type="email"
                         name="email"
-                        required
                         autofocus
                         autocomplete="email"
                         placeholder="pengurus@arridlo.id"
                         class="min-h-11 w-full rounded-xl border bg-[#FAFAF9] py-2.5 pr-4 pl-10 text-sm text-[#1C1917] placeholder:text-[#78716C] transition focus:border-[#059669] focus:bg-white focus:ring-2 focus:ring-[#059669]/20 focus:outline-none"
                         :class="form.errors.email ? 'border-[#FECACA]' : 'border-[#E7E5E4]'"
+                        @input="form.clearErrors('email')"
                     />
                 </div>
                 <p
@@ -120,11 +170,11 @@ const submit = () => {
                         v-model="form.password"
                         :type="showPassword ? 'text' : 'password'"
                         name="password"
-                        required
                         autocomplete="current-password"
                         placeholder="Masukkan password"
                         class="min-h-11 w-full rounded-xl border bg-[#FAFAF9] py-2.5 pr-11 pl-10 text-sm text-[#1C1917] placeholder:text-[#78716C] transition focus:border-[#059669] focus:bg-white focus:ring-2 focus:ring-[#059669]/20 focus:outline-none"
                         :class="form.errors.password ? 'border-[#FECACA]' : 'border-[#E7E5E4]'"
+                        @input="form.clearErrors('password')"
                     />
                     <button
                         type="button"

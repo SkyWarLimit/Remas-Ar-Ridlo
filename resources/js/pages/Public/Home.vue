@@ -2,7 +2,6 @@
 import { Head, Link, usePage } from '@inertiajs/vue3';
 import {
     CalendarClock,
-    CalendarDays,
     CalendarRange,
     HeartHandshake,
     Info,
@@ -15,7 +14,9 @@ import {
     Wheat,
 } from 'lucide-vue-next';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import HeroGreetingSlider from '@/components/remas/HeroGreetingSlider.vue';
 import StatusBadge from '@/components/remas/StatusBadge.vue';
+import { handleSpotlightMove } from '@/composables/useSpotlightAndReveal';
 import PublicLayout from '@/layouts/PublicLayout.vue';
 import {
     eventCategoryLabel,
@@ -295,107 +296,15 @@ onUnmounted(() => {
         <Head :title="`Beranda — ${orgProfile.organization_name || 'Remas Ar-Ridlo'}`" />
 
         <div class="space-y-8">
-            <!-- Hero Banner (Dynamic by Active Period) -->
-            <section class="bg-hero-remas relative overflow-hidden rounded-3xl px-6 py-9 text-white shadow-sm sm:px-10 sm:py-12">
-                <div class="hero-pattern-overlay pointer-events-none absolute inset-0" />
-                <div class="relative z-10 max-w-2xl space-y-5">
-                    <div class="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold backdrop-blur-sm">
-                        <span
-                            class="h-2 w-2 rounded-full"
-                            :class="
-                                isIdulAdha
-                                    ? 'bg-[#34D399]'
-                                    : isRamadan
-                                      ? 'bg-[#F59E0B]'
-                                      : 'bg-white/75'
-                            "
-                        />
-                        <span>
-                            {{
-                                isOffSeason
-                                    ? `Portal Resmi • ${orgProfile.mosque_name || 'Masjid Ar-Ridlo'}`
-                                    : (period?.name ?? (orgProfile.mosque_name || 'Masjid Ar-Ridlo'))
-                            }}
-                        </span>
-                    </div>
-
-                    <div class="space-y-2">
-                        <h1 class="text-2xl leading-tight font-extrabold tracking-tight sm:text-4xl">
-                            <template v-if="isIdulAdha">
-                                Layanan Qurban &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
-                            </template>
-                            <template v-else-if="isRamadan">
-                                Layanan Zakat, Takjil &amp; Informasi {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
-                            </template>
-                            <template v-else>
-                                Portal Informasi &amp; Kegiatan {{ orgProfile.mosque_name || 'Masjid Ar-Ridlo' }}
-                            </template>
-                        </h1>
-                        <p class="max-w-xl text-sm leading-relaxed text-emerald-50/90 sm:text-base">
-                            <template v-if="isIdulAdha">
-                                Pantau rekap hewan qurban, progres slot patungan sapi/kambing/domba, status penyembelihan, serta agenda kegiatan masjid langsung dari satu portal.
-                            </template>
-                            <template v-else-if="isRamadan">
-                                Pantau rekap penerimaan zakat secara transparan, ajukan zakat atau donasi mandiri, dan cek ketersediaan slot takjil Ramadan langsung dari satu portal.
-                            </template>
-                            <template v-else>
-                                Simak jadwal kajian rutin, agenda event masjid, serta profil organisasi {{ orgProfile.organization_name || 'Remas Ar-Ridlo' }}. Layanan musiman Zakat, Takjil, dan Qurban akan tampil otomatis saat periodenya aktif.
-                            </template>
-                        </p>
-                    </div>
-
-                    <div v-if="isIdulAdha" class="flex flex-wrap gap-3 pt-1">
-                        <Link
-                            href="/info-qurban"
-                            class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
-                        >
-                            <CalendarRange class="h-4 w-4" />
-                            Lihat Info &amp; Rekap Qurban
-                        </Link>
-                        <Link
-                            href="/kegiatan"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-                        >
-                            <Sparkles class="h-4 w-4" />
-                            Lihat Event Masjid
-                        </Link>
-                    </div>
-
-                    <div v-else-if="isRamadan" class="flex flex-wrap gap-3 pt-1">
-                        <Link
-                            href="/ajukan-zakat"
-                            class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
-                        >
-                            <HeartHandshake class="h-4 w-4" />
-                            Ajukan Zakat / Donasi
-                        </Link>
-                        <Link
-                            href="/jadwal-takjil"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-                        >
-                            <CalendarDays class="h-4 w-4" />
-                            Lihat Jadwal Takjil
-                        </Link>
-                    </div>
-
-                    <div v-else class="flex flex-wrap gap-3 pt-1">
-                        <Link
-                            href="/agenda-rutin"
-                            class="btn-amber inline-flex min-h-11 items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold shadow-sm transition"
-                        >
-                            <CalendarClock class="h-4 w-4" />
-                            Lihat Jadwal Rutin
-                        </Link>
-                        <Link
-                            href="/kegiatan"
-                            class="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/35 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
-                        >
-                            <Sparkles class="h-4 w-4" />
-                            Lihat Event Masjid
-                        </Link>
-                    </div>
-                </div>
-            </section>
+            <!-- Hero Greeting & Active Service Slider -->
+            <HeroGreetingSlider
+                :org-name="orgProfile.organization_name || 'Remas Ar-Ridlo'"
+                :mosque-name="orgProfile.mosque_name || 'Masjid Ar-Ridlo'"
+                :period-mode="effectivePeriodMode"
+                :period-name="period?.name ?? null"
+                :zakat-enabled="selfService.zakat_enabled"
+                :takjil-enabled="selfService.takjil_enabled"
+            />
 
             <!-- Papan Rekap Zakat Live (Ramadan) -->
             <section v-if="liveBoard && isRamadan" class="space-y-5">
@@ -428,7 +337,10 @@ onUnmounted(() => {
 
                 <!-- Strictly Separated Rice & Cash KPI Cards -->
                 <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="card-rice flex items-center justify-between rounded-2xl p-5 sm:p-6">
+                    <div
+                        class="card-rice spotlight-card flex items-center justify-between rounded-2xl p-5 sm:p-6"
+                        @mousemove="handleSpotlightMove"
+                    >
                         <div class="space-y-1">
                             <p class="text-xs font-bold tracking-wide text-[#B45309] uppercase">Total Beras</p>
                             <p class="text-3xl font-extrabold tracking-tight text-[#1C1917] tabular-nums sm:text-4xl">
@@ -441,7 +353,10 @@ onUnmounted(() => {
                         </div>
                     </div>
 
-                    <div class="card-cash flex items-center justify-between rounded-2xl p-5 sm:p-6">
+                    <div
+                        class="card-cash spotlight-card flex items-center justify-between rounded-2xl p-5 sm:p-6"
+                        @mousemove="handleSpotlightMove"
+                    >
                         <div class="space-y-1">
                             <p class="text-xs font-bold tracking-wide text-[#065F46] uppercase">Total Uang</p>
                             <p class="text-3xl font-extrabold tracking-tight text-[#1C1917] tabular-nums sm:text-4xl">
@@ -456,7 +371,10 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Slim Summary Strip -->
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3 text-sm">
+                <div
+                    class="spotlight-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3 text-sm"
+                    @mousemove="handleSpotlightMove"
+                >
                     <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-semibold text-[#1C1917] tabular-nums">
                         <span class="inline-flex items-center gap-1.5">
                             <Users class="h-4 w-4 text-[#065F46]" />
@@ -475,7 +393,8 @@ onUnmounted(() => {
                     <div
                         v-for="cat in categoryCards"
                         :key="cat.key"
-                        class="rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                        class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                        @mousemove="handleSpotlightMove"
                     >
                         <p class="text-xs font-bold text-[#57534E]">{{ cat.label }}</p>
                         <div class="mt-2 space-y-1 text-sm font-bold text-[#1C1917] tabular-nums">
@@ -493,7 +412,11 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Recent Verified Muzakki (Privacy-Safe) -->
-                <div v-if="showMuzakkiList" class="overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white">
+                <div
+                    v-if="showMuzakkiList"
+                    class="spotlight-card overflow-hidden rounded-2xl border border-[#E7E5E4] bg-white"
+                    @mousemove="handleSpotlightMove"
+                >
                     <div class="flex flex-col justify-between gap-2 border-b border-[#E7E5E4] px-5 py-4 sm:flex-row sm:items-center">
                         <h3 class="text-base font-bold text-[#1C1917]">Daftar Muzakki Terbaru</h3>
                         <p class="inline-flex items-center gap-1.5 text-xs text-[#57534E]">
@@ -597,7 +520,8 @@ onUnmounted(() => {
                 <!-- Notice when muzakki list hidden by admin -->
                 <div
                     v-else
-                    class="flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    class="spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    @mousemove="handleSpotlightMove"
                 >
                     <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
                     <span>Daftar rincian nama muzakki sedang disembunyikan sementara oleh panitia. Total penerimaan tetap diperbarui secara langsung.</span>
@@ -643,7 +567,10 @@ onUnmounted(() => {
 
                 <!-- Qurban KPI Cards -->
                 <div class="grid gap-4 sm:grid-cols-2">
-                    <div class="card-cash flex items-center justify-between rounded-2xl p-5 sm:p-6">
+                    <div
+                        class="card-cash spotlight-card flex items-center justify-between rounded-2xl p-5 sm:p-6"
+                        @mousemove="handleSpotlightMove"
+                    >
                         <div class="space-y-1">
                             <p class="text-xs font-bold tracking-wide text-[#065F46] uppercase">Total Hewan Qurban</p>
                             <p class="text-3xl font-extrabold tracking-tight text-[#1C1917] tabular-nums sm:text-4xl">
@@ -658,7 +585,10 @@ onUnmounted(() => {
                         </div>
                     </div>
 
-                    <div class="card-rice space-y-2 rounded-2xl p-5 sm:p-6">
+                    <div
+                        class="card-rice spotlight-card space-y-2 rounded-2xl p-5 sm:p-6"
+                        @mousemove="handleSpotlightMove"
+                    >
                         <div class="flex items-start justify-between gap-3">
                             <div class="space-y-1">
                                 <p class="text-xs font-bold tracking-wide text-[#B45309] uppercase">Progres Slot Patungan</p>
@@ -681,7 +611,10 @@ onUnmounted(() => {
                 </div>
 
                 <!-- Slim Summary Strip -->
-                <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3 text-sm">
+                <div
+                    class="spotlight-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3 text-sm"
+                    @mousemove="handleSpotlightMove"
+                >
                     <div class="flex flex-wrap items-center gap-x-5 gap-y-1.5 font-semibold text-[#1C1917] tabular-nums">
                         <span>Disembelih: {{ liveQurbanBoard.slaughtered_count }} Ekor</span>
                         <span class="text-[#D6D3D1]">•</span>
@@ -695,7 +628,8 @@ onUnmounted(() => {
                     <div
                         v-for="item in qurbanTypeCards"
                         :key="item.key"
-                        class="rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                        class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-4"
+                        @mousemove="handleSpotlightMove"
                     >
                         <p class="text-xs font-bold text-[#57534E]">{{ item.label }}</p>
                         <p class="mt-1.5 text-xl font-extrabold text-[#1C1917] tabular-nums">
@@ -726,7 +660,8 @@ onUnmounted(() => {
                         <article
                             v-for="animal in liveQurbanBoard.animals"
                             :key="animal.id"
-                            class="flex flex-col gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-4"
+                            class="spotlight-card flex flex-col gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAFAF9] p-4"
+                            @mousemove="handleSpotlightMove"
                         >
                             <div class="flex items-start justify-between gap-2">
                                 <div class="min-w-0">
@@ -794,7 +729,8 @@ onUnmounted(() => {
 
                 <div
                     v-else
-                    class="flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    class="spotlight-card flex items-center gap-2 rounded-2xl border border-[#E7E5E4] bg-white px-5 py-3.5 text-xs text-[#57534E]"
+                    @mousemove="handleSpotlightMove"
                 >
                     <Info class="h-4 w-4 shrink-0 text-[#065F46]" />
                     <span>Daftar rincian hewan &amp; peserta qurban sedang disembunyikan sementara oleh panitia. Angka ringkasan total tetap diperbarui secara langsung.</span>
@@ -802,7 +738,11 @@ onUnmounted(() => {
             </section>
 
             <!-- Neutral Off-Season Info -->
-            <section v-else-if="isOffSeason" class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
+            <section
+                v-else-if="isOffSeason"
+                class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
+                @mousemove="handleSpotlightMove"
+            >
                 <CalendarClock class="mx-auto mb-2.5 h-8 w-8 text-[#065F46]" />
                 <h2 class="text-base font-bold text-[#1C1917]">
                     Belum Ada Periode Musiman Aktif
@@ -836,7 +776,11 @@ onUnmounted(() => {
             </section>
 
             <!-- Info When Board Disabled on Active Period -->
-            <section v-else class="rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center">
+            <section
+                v-else
+                class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-8 text-center"
+                @mousemove="handleSpotlightMove"
+            >
                 <CalendarRange v-if="isIdulAdha" class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
                 <HeartHandshake v-else class="mx-auto mb-2 h-8 w-8 text-[#065F46]" />
                 <h2 class="text-base font-bold text-[#1C1917]">
@@ -852,7 +796,11 @@ onUnmounted(() => {
                 v-if="upcomingSchedules.length > 0 || upcomingEvents.length > 0"
                 class="grid gap-6 lg:grid-cols-2"
             >
-                <div v-if="upcomingSchedules.length > 0" class="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+                <div
+                    v-if="upcomingSchedules.length > 0"
+                    class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-5"
+                    @mousemove="handleSpotlightMove"
+                >
                     <div class="mb-4 flex items-center gap-2">
                         <CalendarClock class="h-5 w-5 text-[#065F46]" />
                         <h3 class="text-base font-bold text-[#1C1917]">Jadwal Kajian &amp; Khatib Mendatang</h3>
@@ -861,7 +809,8 @@ onUnmounted(() => {
                         <div
                             v-for="schedule in upcomingSchedules"
                             :key="schedule.id"
-                            class="rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5"
+                            class="spotlight-card rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5"
+                            @mousemove="handleSpotlightMove"
                         >
                             <div class="flex items-start justify-between gap-2">
                                 <p class="text-xs font-bold text-[#065F46]">
@@ -880,7 +829,11 @@ onUnmounted(() => {
                     </div>
                 </div>
 
-                <div v-if="upcomingEvents.length > 0" class="rounded-2xl border border-[#E7E5E4] bg-white p-5">
+                <div
+                    v-if="upcomingEvents.length > 0"
+                    class="spotlight-card rounded-2xl border border-[#E7E5E4] bg-white p-5"
+                    @mousemove="handleSpotlightMove"
+                >
                     <div class="mb-4 flex items-center gap-2">
                         <Sparkles class="h-5 w-5 text-[#D97706]" />
                         <h3 class="text-base font-bold text-[#1C1917]">Agenda &amp; Event Masjid</h3>
@@ -890,7 +843,8 @@ onUnmounted(() => {
                             v-for="event in upcomingEvents"
                             :key="event.id"
                             :href="`/kegiatan/${event.slug}`"
-                            class="flex gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 transition hover:border-[#065F46]/40"
+                            class="spotlight-card flex gap-3 rounded-xl border border-[#E7E5E4] bg-[#FAFAF9] p-3.5 transition hover:border-[#065F46]/40"
+                            @mousemove="handleSpotlightMove"
                         >
                             <img
                                 v-if="event.poster_path"
@@ -906,7 +860,7 @@ onUnmounted(() => {
                                 <p class="mt-0.5 flex items-center gap-1.5 text-xs text-[#57534E] tabular-nums">
                                     <span>{{ formatDate(event.start_date) }}</span>
                                     <span v-if="event.location" class="inline-flex items-center gap-0.5 truncate">
-                                        • <MapPin class="h-3 w-3 shrink-0" /> {{ event.location }}
+                                        <MapPin class="h-3 w-3 shrink-0" /> {{ event.location }}
                                     </span>
                                 </p>
                             </div>
